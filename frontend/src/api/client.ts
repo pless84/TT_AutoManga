@@ -7,7 +7,9 @@
     nothing needs to be attached. */
 
 /** A non-2xx response. `message` is the FastAPI detail as one line (see
-    errorDetail); `body` is the parsed body, for endpoints that put more in it. */
+    errorDetail); `body` is the parsed body, for endpoints that put more in it.
+    Its `name` stays "Error", so String(err) reads "Error: <detail>" like the
+    plain Errors the call sites threw before. */
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: unknown;
@@ -15,7 +17,6 @@ export class ApiError extends Error {
 
   constructor(status: number, body: unknown) {
     super(errorDetail(body, status));
-    this.name = 'ApiError';
     this.status = status;
     this.body = body;
     this.detail = body && typeof body === 'object' && 'detail' in body
@@ -117,8 +118,14 @@ export const api = {
   raw,
 };
 
-/** An error's message for the UI: ApiError and Error alike. */
+/** An error's message for the UI. An ApiError whose body carries a string
+    `error` (the generate endpoints' {success: false, error}) gives that,
+    else its detail line; other errors their message. */
 export function errorMessage(e: unknown): string {
+  if (e instanceof ApiError) {
+    const error = (e.body as { error?: unknown } | null)?.error;
+    if (typeof error === 'string' && error) return error;
+  }
   return e instanceof Error ? e.message : String(e);
 }
 

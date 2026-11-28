@@ -2,6 +2,8 @@
     same-origin cookie, so plain fetch(), <img>, @font-face and download links
     all carry it without changes. */
 
+import { api } from './api/client';
+
 export interface AuthStatus {
   configured: boolean;
   authenticated: boolean;
@@ -67,7 +69,7 @@ export const AUTH_REQUIRED_EVENT = 'automanga:auth-required';
 export const AUTH_RESTORED_EVENT = 'automanga:auth-restored';
 
 export async function fetchAuthStatus(): Promise<AuthStatus> {
-  const res = await fetch('/api/auth/status', { cache: 'no-store' });
+  const res = await api.raw('GET', '/api/auth/status', { cache: 'no-store' });
   if (!res.ok) throw new Error(`auth status ${res.status}`);
   return res.json();
 }
@@ -109,11 +111,8 @@ export type AuthResult =
 async function postJson(path: string, body?: unknown, method = 'POST'): Promise<AuthResult> {
   let res: Response;
   try {
-    res = await fetch(path, {
-      method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    // raw: the result depends on the status (and Retry-After), not only on ok
+    res = await api.raw(method, path, { json: body });
   } catch {
     return { ok: false, reason: 'error' };
   }
@@ -145,7 +144,7 @@ export const setPasswordLogin = (enabled: boolean) =>
   postJson('/api/auth/password-login', { enabled }, 'PUT');
 
 export async function fetchGoogleConfig(): Promise<GoogleConfig> {
-  const res = await fetch('/api/auth/google', { cache: 'no-store' });
+  const res = await api.raw('GET', '/api/auth/google', { cache: 'no-store' });
   if (!res.ok) throw new Error(`google config ${res.status}`);
   return res.json();
 }

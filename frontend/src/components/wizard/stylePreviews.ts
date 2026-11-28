@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { PromptFormat } from './wizardLogic';
+import { api } from '../../api/client';
 
 /**
  * Art-style previews for the wizard's Look step: one small picture per style,
@@ -73,10 +74,8 @@ export const useStylePreviews = create<PreviewState>()(
 
         let jobId: string;
         try {
-          const res = await fetch('/api/agent/generate-batch', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
+          const data = await api.post<{ job_id?: string } | null>('/api/agent/generate-batch', {
+            json: {
               // the project only decides the content rating; nothing is
               // injected into the prompt and nothing is bound to a panel
               project_id: projectId || undefined,
@@ -85,10 +84,9 @@ export const useStylePreviews = create<PreviewState>()(
                 prompt: j.prompt, seed: PREVIEW_SEED, prompt_format: format,
                 apply_to_panel: false, inject_characters: false,
               })),
-            }),
+            },
           });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.job_id) throw new Error(data.detail || `HTTP ${res.status}`);
+          if (!data?.job_id) throw new Error('no job id in the response');
           jobId = data.job_id;
         } catch (e) {
           fail(todo.map(j => j.key), String((e as Error).message || e));
@@ -100,9 +98,7 @@ export const useStylePreviews = create<PreviewState>()(
           await new Promise(r => setTimeout(r, POLL_MS));
           let snap: JobSnapshot;
           try {
-            const r = await fetch(`/api/agent/jobs/${jobId}`);
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            snap = await r.json();
+            snap = await api.get<JobSnapshot>(`/api/agent/jobs/${jobId}`);
           } catch {
             // the job table is gone (server restart): give up on the rest
             fail(todo.filter((_, i) => !settled.has(i)).map(j => j.key), 'The server restarted; try again');

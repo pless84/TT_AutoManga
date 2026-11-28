@@ -2,6 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, errorDetail, isAbort, withQuery } from './client';
 import { AUTH_REQUIRED_EVENT, installFetchGuard } from '../auth';
 
+const fail = (p: Promise<unknown>) => p.then(
+  () => { throw new Error("expected a rejection"); },
+  (e: unknown) => e as ApiError,
+);
+
 const jsonRes = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json' },
 });
@@ -48,7 +53,7 @@ describe('api client', () => {
 
   it('a non-2xx status throws ApiError with status, detail and body', async () => {
     fetchMock.mockResolvedValueOnce(jsonRes({ detail: 'script is busy', extra: 7 }, 409));
-    const err = await api.put('/api/s', { json: {} }).catch(e => e);
+    const err = await fail(api.put('/api/s', { json: {} }));
     expect(err).toBeInstanceOf(ApiError);
     expect(err.status).toBe(409);
     expect(err.message).toBe('script is busy');
@@ -61,13 +66,13 @@ describe('api client', () => {
       { loc: ['body', 'training', 'host'], msg: 'Value error, bad host' },
       { loc: ['body', 'steps'], msg: 'too small' },
     ] }, 422));
-    const err = await api.post('/api/s').catch(e => e);
+    const err = await fail(api.post('/api/s'));
     expect(err.message).toBe('training.host: bad host; steps: too small');
   });
 
   it('a body without detail (or not JSON) reads "HTTP <status>"', async () => {
     fetchMock.mockResolvedValueOnce(new Response('<html>oops</html>', { status: 502 }));
-    const err = await api.get('/api/s').catch(e => e);
+    const err = await fail(api.get('/api/s'));
     expect(err.message).toBe('HTTP 502');
     expect(err.body).toBe('<html>oops</html>');
     expect(errorDetail(null, 500)).toBe('HTTP 500');
@@ -86,7 +91,7 @@ describe('api client', () => {
     const ctl = new AbortController();
     const p = api.get('/api/slow', { signal: ctl.signal });
     ctl.abort();
-    const err = await p.catch(e => e);
+    const err = await fail(p);
     expect(isAbort(err)).toBe(true);
     expect(err).not.toBeInstanceOf(ApiError);
   });
@@ -96,7 +101,7 @@ describe('api client', () => {
     const res = await api.raw('GET', '/api/r');
     expect(res.status).toBe(500);
     fetchMock.mockResolvedValueOnce(jsonRes({ detail: 'no page' }, 404));
-    const err = await api.blob('/api/p.png').catch(e => e);
+    const err = await fail(api.blob('/api/p.png'));
     expect(err).toBeInstanceOf(ApiError);
     expect(err.message).toBe('no page');
   });
@@ -113,7 +118,7 @@ describe('api client and the 401 guard', () => {
       installFetchGuard();
       const seen = vi.fn();
       window.addEventListener(AUTH_REQUIRED_EVENT, seen);
-      const err = await api.get('/api/projects/').catch(e => e);
+      const err = await fail(api.get('/api/projects/'));
       window.removeEventListener(AUTH_REQUIRED_EVENT, seen);
       expect(seen).toHaveBeenCalledTimes(1);
       expect(err).toBeInstanceOf(ApiError);

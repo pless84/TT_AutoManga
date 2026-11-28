@@ -22,6 +22,7 @@ import { useTranslation } from '../../hooks/useTranslation';
 import { useTips } from '../../hooks/useTips';
 import type { Panel } from '../../types';
 import { useStoryImport } from './useStoryImport';
+import { api } from '../../api/client';
 
 function SortablePanel({ panel, index, onUpdate, onDelete }: { 
   panel: Panel; 
@@ -142,10 +143,8 @@ export function StoryboardTab() {
     
     setIsGenerating(true);
     try {
-      const response = await fetch('/api/storyboard/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await api.post<{ error?: string; panels?: unknown[] }>('/api/storyboard/generate', {
+        json: {
           text: novelText,
           detail_level: detailLevel,
           endpoint: settings.api.endpoint,
@@ -153,10 +152,8 @@ export function StoryboardTab() {
           model: settings.api.model,
           temperature: settings.api.temperature,
           thinking: settings.api.thinking,
-        }),
+        },
       });
-      
-      const data = await response.json();
       console.log('API Response:', data);
       
       if (data.error) {

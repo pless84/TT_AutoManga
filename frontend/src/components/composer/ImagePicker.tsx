@@ -3,6 +3,7 @@ import { FiX, FiImage, FiUpload, FiFolder } from 'react-icons/fi';
 import { useTranslation } from '../../hooks/useTranslation';
 import { useTips } from '../../hooks/useTips';
 import { useComposerStore } from '../../store/composerStore';
+import { api } from '../../api/client';
 
 interface ImagePickerProps {
   onSelect: (src: string) => void;
@@ -77,12 +78,9 @@ export function ImagePicker({ onSelect, onClose }: ImagePickerProps) {
   useEffect(() => {
     if (source !== 'archive') return;
     Promise.all([
-      fetch('/api/archive/folders'),
-      fetch(`/api/archive/images${archiveFolder ? `?folder_id=${archiveFolder}` : ''}`),
+      api.get<unknown>('/api/archive/folders'),
+      api.get<unknown>('/api/archive/images', { query: { folder_id: archiveFolder || undefined } }),
     ])
-      .then(([foldersRes, imagesRes]) =>
-        Promise.all([foldersRes.json(), imagesRes.json()])
-      )
       .then(([folders, images]) => {
         setArchiveFolders(Array.isArray(folders) ? folders : []);
         setArchiveImages(Array.isArray(images) ? images : []);
@@ -107,9 +105,8 @@ export function ImagePicker({ onSelect, onClose }: ImagePickerProps) {
       form.append('file', file);
       form.append('kind', 'upload');
       if (projectId) form.append('project_id', projectId);
-      const res = await fetch('/api/assets/file', { method: 'POST', body: form });
-      const data = res.ok ? await res.json().catch(() => null) : null;
-      if (!data?.url) throw new Error(res.ok ? 'no url in response' : `HTTP ${res.status}`);
+      const data = await api.post<{ url?: string } | null>('/api/assets/file', { form });
+      if (!data?.url) throw new Error('no url in response');
       onSelect(data.url);
     } catch (err) {
       console.error('image upload failed:', err);

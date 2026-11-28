@@ -12,6 +12,7 @@ import { parseOutline, targetAt, targetLabel, type OutlineEntry, type OutlineKin
 import { useComicsDrafts, openedDraft, isDirty, draftText } from './scriptDrafts';
 import { LiveText, RunClock, RunLog, ScriptEditor } from './ComicsParts';
 import { usePoll } from '../../hooks/usePoll';
+import { api } from '../../api/client';
 import { comicFiles, postUpload, uploaded, uploadSummary, type UploadResult } from './comicsUpload';
 import { fill, useTranslation } from '../../hooks/useTranslation';
 import { useTips } from '../../hooks/useTips';
@@ -176,12 +177,6 @@ function scrollEditorTo(ed: HTMLTextAreaElement, offset: number) {
   ed.scrollTop = Math.max(0, top - 3 * lh);
 }
 
-async function json<T>(res: Response): Promise<T> {
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
-  return body as T;
-}
-
 /** "painting 6 panels" then one "  1.2 56.3s" line per panel: progress of the paint step. With --variants (named
     in the log's first line, the command) each panel prints one line per variant. */
 function paintProgress(lines: string[]) {
@@ -238,7 +233,7 @@ export function ComicsTab() {
   const [aiLocked, setAiLocked] = useState(false);
   const [llm, setLlm] = useState<{ endpoint: string; model: string } | null>(null);
   useEffect(() => {
-    fetch('/api/settings/').then(r => (r.ok ? r.json() : null))
+    api.get<{ api?: { endpoint?: string; model?: string } } | null>('/api/settings/')
       .then(d => setLlm(d?.api ? { endpoint: d.api.endpoint || '', model: d.api.model || '' } : null))
       .catch(() => setLlm(null));
   }, []);
@@ -256,14 +251,14 @@ export function ComicsTab() {
   const batchDecisions = useBatchReview(s => (batch ? s.decisions[batch.id] : undefined));
   const batchApplied = useBatchReview(s => (batch ? s.applied[batch.id] : undefined));
   useEffect(() => {
-    fetch(BATCH_URL).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setBatch(d.batch ?? null); }).catch(() => {});
+    api.get<{ batch?: Batch | null } | null>(BATCH_URL).then(d => { if (d) setBatch(d.batch ?? null); }).catch(() => {});
   }, []);
   const batchRunning = batch?.status === 'running';
   usePoll(async (signal) => {
     const cur = batchRef.current;
     if (!cur) return;
     try {
-      const { batch: next } = await json<{ batch: Batch | null }>(await fetch(`${BATCH_URL}?since=${cur.seq}`));
+      const { batch: next } = await api.get<{ batch: Batch | null }>(BATCH_URL, { query: { since: cur.seq } });
       if (!signal.aborted) setBatch(mergeBatch(cur, next));
     } catch { /* the server restarts now and then; keep polling */ }
   }, BATCH_POLL_MS, { enabled: batchRunning });
@@ -312,7 +307,7 @@ export function ComicsTab() {
 
   const loadScripts = useCallback(async () => {
     try {
-      const data = await json<{ comics_dir: string; scripts: Script[] }>(await fetch('/api/comics/scripts'));
+      const data = await api.get<{ comics_dir: string; scripts: Script[] }>('/api/comics/scripts');
       setScripts(data.scripts);
       setComicsDir(data.comics_dir);
       setListError(null);
@@ -325,7 +320,7 @@ export function ComicsTab() {
 
   const loadPages = useCallback(async (name: string) => {
     try {
-      const data = await json<{ pages: PageImage[] }>(await fetch(`/api/comics/scripts/${name}/pages${uncutRef.current ? '?uncut=1' : ''}`));
+      const data = await api.get<{ pages: PageImage[] }>(`/api/comics/scripts/${name}/pages`, { query: { uncut: uncutRef.current ? 1 : undefined } });
       setPages(data.pages);
     } catch { setPages([]); }
   }, []);
@@ -333,7 +328,7 @@ export function ComicsTab() {
   const openScript = useCallback(async (name: string) => {
     setError(null);
     try {
-      const data = await json<Script & { text: string }>(await fetch(`/api/comics/scripts/${name}`));
+      const data = await api.get<Script & { text: string }>(`/api/comics/scripts/${name}`);
       const { drafts, setDraft: putDraft, setSelected: select } = useComicsDrafts.getState();
       putDraft(name, openedDraft(drafts[name], data.text));
       select(name);
@@ -349,7 +344,7 @@ export function ComicsTab() {
   useEffect(() => {
     (async () => {
       const list = await loadScripts();
-      const { run: r } = await json<{ run: Run | null }>(await fetch('/api/comics/runs/current'));
+      const { run: r } = await api.get<{ run: Run | null }>('/api/comics/runs/current');
       if (r) setRun({ ...r, lines: capLog(r.lines) });
       // back on the tab: the script that was open (its unsaved edits are kept), else the run's, else the first
       const remembered = useComicsDrafts.getState().selected;
@@ -372,7 +367,7 @@ export function ComicsTab() {
     const r = runRef.current;
     if (!r) return;
     try {
-      const { run: next } = await json<{ run: Run | null }>(await fetch(`/api/comics/runs/current?since=${r.next}`));
+      const { run: next } = await api.get<{ run: Run | null }>('/api/comics/runs/current', { query: { since: r.next } });
       if (signal.aborted) return;
       if (next && next.id === r.id) {
         const changed = next.lines.length > 0 || next.status !== r.status || next.next !== r.next
@@ -382,7 +377,7 @@ export function ComicsTab() {
       } else {
         // the server no longer reports this run as current: it has ended.
         // Refresh once (full log); if it's still unknown, give up on it.
-        const { run: full } = await json<{ run: Run | null }>(await fetch('/api/comics/runs/current'));
+        const { run: full } = await api.get<{ run: Run | null }>('/api/comics/runs/current');
         if (signal.aborted) return;
         if (full && full.id === r.id) {
           setRun({ ...full, lines: capLog(full.lines) });
@@ -409,10 +404,9 @@ export function ComicsTab() {
     const ctl = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const p = await json<Plan>(await fetch(`/api/comics/scripts/${selected}/plan`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: outlineText, face, uncut }), signal: ctl.signal,
-        }));
+        const p = await api.post<Plan>(`/api/comics/scripts/${selected}/plan`, {
+          json: { text: outlineText, face, uncut }, signal: ctl.signal,
+        });
         if (!ctl.signal.aborted) { setPlan(p); setPlanText(outlineText); }
       } catch (e) {
         if (!ctl.signal.aborted) { setPlan({ ok: false, error: (e as Error).message, line: null }); setPlanText(outlineText); }
@@ -430,9 +424,7 @@ export function ComicsTab() {
     if (!selected) return false;
     const name = selected;   // the script being saved, even if another is opened meanwhile
     try {
-      await json(await fetch(`/api/comics/scripts/${name}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: body }),
-      }));
+      await api.put(`/api/comics/scripts/${name}`, { json: { text: body } });
       setDraft(name, { savedText: body });
       loadScripts();
       return true;
@@ -444,17 +436,16 @@ export function ComicsTab() {
     setError(null);
     if (dirty && !(await save())) return;
     try {
-      const r = await json<Run>(await fetch('/api/comics/runs', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ script: selected, mode, face, uncut, ...extra }),
-      }));
+      const r = await api.post<Run>('/api/comics/runs', {
+        json: { script: selected, mode, face, uncut, ...extra },
+      });
       setRun(r);
       setView('log');
     } catch (e) { setError((e as Error).message); }
   };
 
   const stop = async () => {
-    try { await json(await fetch('/api/comics/runs/current/stop', { method: 'POST' })); }
+    try { await api.post('/api/comics/runs/current/stop'); }
     catch (e) { setError((e as Error).message); }
   };
 
@@ -584,9 +575,7 @@ export function ComicsTab() {
     if (!/^[a-z0-9][a-z0-9_-]{0,80}$/.test(name)) { setError('Use letters, digits, - and _ for the name'); return; }
     if (scripts.some(s => s.name === name)) { setError(`${name}.comic already exists`); return; }
     try {
-      await json(await fetch(`/api/comics/scripts/${name}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: NEW_SCRIPT }),
-      }));
+      await api.put(`/api/comics/scripts/${name}`, { json: { text: NEW_SCRIPT } });
       setNewName(null);
       await loadScripts();
       await openScript(name);
@@ -632,7 +621,7 @@ export function ComicsTab() {
 
   const openInComposer = async (projectId: string) => {
     try {
-      const data = await json<{ project: Project }>(await fetch(`/api/projects/load/${projectId}`));
+      const data = await api.get<{ project: Project }>(`/api/projects/load/${projectId}`);
       setCurrentProject(data.project);
       setComposerProjectId(projectId);
       loadProjectWithImages(projectId);
@@ -644,12 +633,10 @@ export function ComicsTab() {
     if (!selected) return;
     let b: Batch;
     try {
-      b = await json<Batch>(await fetch(`/api/comics/scripts/${selected}/rewrite-batch`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      }));
+      b = await api.post<Batch>(`/api/comics/scripts/${selected}/rewrite-batch`, { json: body });
     } catch (e) {
       // another device may have started one: show it
-      fetch(BATCH_URL).then(r => (r.ok ? r.json() : null)).then(d => { if (d) setBatch(d.batch ?? null); }).catch(() => {});
+      api.get<{ batch?: Batch | null } | null>(BATCH_URL).then(d => { if (d) setBatch(d.batch ?? null); }).catch(() => {});
       throw e;
     }
     setBatch({ ...b, partial: false });
@@ -659,14 +646,14 @@ export function ComicsTab() {
   };
 
   const stopBatch = async () => {
-    try { await json(await fetch(`${BATCH_URL}/stop`, { method: 'POST' })); }
+    try { await api.post(`${BATCH_URL}/stop`); }
     catch (e) { setError((e as Error).message); }
   };
 
   const clearBatch = async () => {
     const id = batch?.id;
     try {
-      await json(await fetch(BATCH_URL, { method: 'DELETE' }));
+      await api.del(BATCH_URL);
       if (id) useBatchReview.getState().forget(id);
       setBatch(null);
       setView('script');

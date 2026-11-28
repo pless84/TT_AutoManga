@@ -8,6 +8,8 @@ import { TooltipLayer } from './components/tooltip/TooltipLayer';
 import { useTips } from './hooks/useTips';
 import { useProjectStore } from './store/projectStore';
 import { useTranslation } from './hooks/useTranslation';
+import { api } from './api/client';
+import type { AppSettings } from './types';
 import './styles/globals.css';
 
 function App() {
@@ -27,9 +29,8 @@ function App() {
 
   // the server's lettering fonts (data/fonts), so the Composer draws text the way the export does
   useEffect(() => {
-    fetch('/api/fonts')
-      .then(res => res.json())
-      .then((data: { fonts: { family: string; url: string }[] }) => {
+    api.get<{ fonts: { family: string; url: string }[] }>('/api/fonts')
+      .then(data => {
         const css = data.fonts.map(f => `@font-face { font-family: "${f.family}"; src: url("${f.url}"); }`).join('\n');
         if (!css) return;
         const style = document.createElement('style');
@@ -41,8 +42,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/settings/')
-      .then(res => res.json())
+    api.get<{ api: AppSettings['api']; swarmui: AppSettings['swarmui']; defaults: AppSettings['defaults']; language?: string }>('/api/settings/')
       .then(data => {
         setSettings({
           api: data.api,

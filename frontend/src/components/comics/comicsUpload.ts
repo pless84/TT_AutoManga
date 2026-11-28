@@ -1,6 +1,7 @@
 /** Uploading .comic files to the Comics repo (POST /api/comics/scripts/upload). A .txt/.md script in the writer's
     layout (TITLE: / PAGE 1 (6 Panels) / PANEL 1 / VISUAL:) is converted to .comic by the server (converted, warnings). */
 import { fill } from '../../hooks/useTranslation';
+import { api } from '../../api/client';
 
 export interface UploadResult {
   file: string;
@@ -18,10 +19,8 @@ export async function postUpload(files: File[], overwrite: boolean): Promise<Upl
   const fd = new FormData();
   files.forEach(f => fd.append('files', f));
   fd.append('overwrite', String(overwrite));
-  const res = await fetch('/api/comics/scripts/upload', { method: 'POST', body: fd });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
-  return body.results as UploadResult[];
+  const body = await api.post<{ results: UploadResult[] }>('/api/comics/scripts/upload', { form: fd });
+  return body.results;
 }
 
 export const uploaded = (r: UploadResult) => r.status === 'saved' || r.status === 'replaced';

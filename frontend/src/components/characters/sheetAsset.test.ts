@@ -16,7 +16,7 @@ describe('dataUrlToBlob', () => {
 describe('uploadSheet', () => {
   afterEach(() => vi.unstubAllGlobals());
   it('posts the image as a character asset and returns its URL', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ url: '/api/assets/file/x1' }) });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ url: '/api/assets/file/x1' })));
     vi.stubGlobal('fetch', fetchMock);
     expect(await uploadSheet('data:image/png;base64,aGVsbG8=')).toBe('/api/assets/file/x1');
     const [url, opts] = fetchMock.mock.calls[0];
@@ -24,7 +24,7 @@ describe('uploadSheet', () => {
     expect((opts.body as FormData).get('kind')).toBe('character');
   });
   it('throws on a failed upload', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
     await expect(uploadSheet(new Blob(['x'], { type: 'image/png' }))).rejects.toThrow('HTTP 500');
   });
 });

@@ -1,3 +1,5 @@
+import { api } from '../../api/client';
+
 /** Character sheets live in the asset store (POST /api/assets/file, kind
     "character"); the character keeps only the /api/assets/file/<id> URL, so
     data/characters.json never carries multi-MB base64. */
@@ -23,10 +25,9 @@ export async function uploadSheet(image: Blob | string, filename = 'sheet.png'):
   const form = new FormData();
   form.append('file', blob, image instanceof File ? image.name : filename);
   form.append('kind', 'character');
-  const res = await fetch('/api/assets/file', { method: 'POST', body: form });
-  const data = res.ok ? await res.json().catch(() => null) : null;
-  if (!data?.url) throw new Error(res.ok ? 'no url in response' : `HTTP ${res.status}`);
-  return data.url as string;
+  const data = await api.post<{ url?: string } | null>('/api/assets/file', { form });
+  if (!data?.url) throw new Error('no url in response');
+  return data.url;
 }
 
 /** True when a sheet is still stored inline (needs POST /api/characters/migrate-images). */

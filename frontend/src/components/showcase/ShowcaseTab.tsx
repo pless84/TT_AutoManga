@@ -9,6 +9,7 @@ import type { Project, ComposerPage, ContentRating } from '../../types';
 import { CollectionsView } from './CollectionsView';
 import { MatureCover } from './MatureCover';
 import { effectiveRating } from './rating';
+import { api } from '../../api/client';
 import './collections.css';
 
 export function ShowcaseTab() {
@@ -33,8 +34,7 @@ export function ShowcaseTab() {
   const [defaultRating, setDefaultRating] = useState<ContentRating>('sfw');
 
   useEffect(() => {
-    fetch('/api/settings/')
-      .then(r => (r.ok ? r.json() : null))
+    api.get<{ content?: { defaultRating?: string } } | null>('/api/settings/')
       .then(data => { if (data?.content?.defaultRating === 'mature') setDefaultRating('mature'); })
       .catch(() => { /* keep sfw */ });
   }, []);
@@ -46,13 +46,8 @@ export function ShowcaseTab() {
     if (becomesMature && effectiveRating(project.settings, defaultRating) !== 'mature'
         && !confirm(fill(t.showcase.ratingConfirm, { name: project.name }))) return;
     try {
-      const r = await fetch(`/api/agent/projects/${encodeURIComponent(project.id)}/settings`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contentRating: rating }),
-      });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const data = await r.json();
+      const data = await api.put<{ settings?: Partial<Project['settings']> }>(
+        `/api/agent/projects/${encodeURIComponent(project.id)}/settings`, { json: { contentRating: rating } });
       setProjects(prev => prev.map(p => (p.id === project.id
         ? { ...p, settings: { ...(data.settings || {}) } as Project['settings'] } : p)));
     } catch (err) {
@@ -63,12 +58,10 @@ export function ShowcaseTab() {
   const loadProjects = async () => {
     setIsLoading(true);
     try {
-      const [projectsRes, coversRes] = await Promise.all([
-        fetch('/api/projects/'),
-        fetch('/api/projects/covers'),
+      const [projectsData, coversData] = await Promise.all([
+        api.get<{ projects?: Project[] }>('/api/projects/'),
+        api.get<{ covers?: Record<string, string> }>('/api/projects/covers'),
       ]);
-      const projectsData = await projectsRes.json();
-      const coversData = await coversRes.json();
       const projectList = projectsData.projects || [];
       setProjects(projectList);
       setCoverImages(prev => ({ ...prev, ...(coversData.covers || {}) }));
@@ -91,13 +84,7 @@ export function ShowcaseTab() {
       composerPages: [],
     };
     try {
-      const response = await fetch('/api/projects/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newProject),
-      });
-
-      const data = await response.json();
+      const data = await api.post<{ project?: Project }>('/api/projects/save', { json: newProject });
       if (data.project) {
         loadProjectWithImages(data.project.id);
         setShowNewModal(false);
@@ -124,9 +111,7 @@ export function ShowcaseTab() {
   const handleLoadProject = async (projectId: string, action: 'view' | 'edit' = 'view') => {
     const seq = ++loadSeqRef.current;
     try {
-      const response = await fetch(`/api/projects/load/${projectId}`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
+      const data = await api.get<{ project?: Project }>(`/api/projects/load/${projectId}`);
       if (!data.project || seq !== loadSeqRef.current) return;
       const project = data.project;
       setActiveProject(project);
@@ -156,10 +141,9 @@ export function ShowcaseTab() {
     try {
       // Server-side rendering first: same pipeline the agent export uses,
       // and it keeps deformed frames / breakout overlays in the output.
-      const resp = await fetch('/api/agent/export', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project_id: projectId, format: 'pdf', scale: exportScale, page_numbers: pageNumbers }),
+      // raw: a failed server export falls back to the canvas, it is not an error
+      const resp = await api.raw('POST', '/api/agent/export', {
+        json: { project_id: projectId, format: 'pdf', scale: exportScale, page_numbers: pageNumbers },
       });
       if (resp.ok) {
         const data = await resp.json();
@@ -173,22 +157,16 @@ export function ShowcaseTab() {
       }
       console.warn('Server export unavailable, falling back to canvas:', resp.status);
 
-      const res = await fetch(`/api/projects/load/${projectId}`);
-      const data = await res.json();
-      if (!data.project?.composerPages?.length) return;
-      const pages = data.project.composerPages;
-      const results = await Promise.all((pages as ComposerPage[]).map(p => renderPageToImage(p)));
-      const canvasPages = (pages as ComposerPage[]).map((p, i: number) => ({
+      const { project } = await api.get<{ project?: Project }>(`/api/projects/load/${projectId}`);
+      if (!project?.composerPages?.length) return;
+      const pages: ComposerPage[] = project.composerPages;
+      const results = await Promise.all(pages.map(p => renderPageToImage(p)));
+      const canvasPages = pages.map((p, i: number) => ({
         name: p.name || 'page',
         dataUrl: results[i],
       })).filter(p => Boolean(p.dataUrl));
 
-      const legacyResp = await fetch('/api/export/composer-images', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pages: canvasPages }),
-      });
-      const exportData = await legacyResp.json();
+      const exportData = await api.post<{ downloadUrl?: string }>('/api/export/composer-images', { json: { pages: canvasPages } });
       if (exportData.downloadUrl) {
         const a = document.createElement('a');
         a.href = exportData.downloadUrl;
@@ -206,7 +184,7 @@ export function ShowcaseTab() {
     if (!confirm('Are you sure you want to delete this project?')) return;
 
     try {
-      await fetch(`/api/projects/delete/${projectId}`, { method: 'DELETE' });
+      await api.del(`/api/projects/delete/${projectId}`);
       loadProjects();
     } catch (error) {
       console.error('Failed to delete project:', error);

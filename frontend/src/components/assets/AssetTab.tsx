@@ -6,6 +6,7 @@ import { useTips } from '../../hooks/useTips';
 import type { TranslationKeys } from '../../i18n';
 import type { Panel } from '../../types';
 import { tagsText } from '../prompt/promptTags';
+import { api, ApiError, errorMessage } from '../../api/client';
 
 type ImageStatus = 'empty' | 'pending' | 'ready' | 'error';
 
@@ -279,12 +280,10 @@ export function AssetTab() {
 
   const loadArchive = async () => {
     try {
-      const [imagesRes, foldersRes] = await Promise.all([
-        fetch(`/api/archive/images${currentFolder ? `?folder_id=${currentFolder}` : ''}`),
-        fetch(`/api/archive/folders?sort_by=${folderSortBy === 'order' ? '' : folderSortBy}`)
+      const [images, folders] = await Promise.all([
+        api.get<unknown>('/api/archive/images', { query: { folder_id: currentFolder || undefined } }),
+        api.get<unknown>('/api/archive/folders', { query: { sort_by: folderSortBy === 'order' ? '' : folderSortBy } }),
       ]);
-      const images = await imagesRes.json();
-      const folders = await foldersRes.json();
       setArchiveImages(Array.isArray(images) ? images : []);
       setArchiveFolders(Array.isArray(folders) ? folders : []);
     } catch (err) {
@@ -298,16 +297,13 @@ export function AssetTab() {
     const panel = panels.find(p => p.id === panelId);
     if (!panel?.image) return;
     try {
-      const response = await fetch('/api/archive/images', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await api.post<{ success?: boolean }>('/api/archive/images', {
+        json: {
           source_data: panel.image,
           name: `Panel ${panels.indexOf(panel) + 1}`,
           folder_id: currentFolder
-        })
+        },
       });
-      const data = await response.json();
       if (data.success) {
         loadArchive();
       }
@@ -319,7 +315,7 @@ export function AssetTab() {
   const deleteArchiveImage = async (imageId: string) => {
     if (!confirm('Delete this image from archive?')) return;
     try {
-      await fetch(`/api/archive/images/${imageId}`, { method: 'DELETE' });
+      await api.del(`/api/archive/images/${imageId}`);
       loadArchive();
     } catch (err) {
       console.error('Failed to delete archive image:', err);
@@ -328,11 +324,7 @@ export function AssetTab() {
 
   const moveImage = async (imageId: string, folderId: string | null) => {
     try {
-      await fetch(`/api/archive/images/${imageId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ folder_id: folderId }),
-      });
+      await api.patch(`/api/archive/images/${imageId}`, { json: { folder_id: folderId } });
       setMovingImageId(null);
       loadArchive();
     } catch (err) {
@@ -344,16 +336,14 @@ export function AssetTab() {
     const name = prompt('Folder name:');
     if (!name) return;
     try {
-      await fetch('/api/archive/folders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      await api.post('/api/archive/folders', {
+        json: {
           id: `folder_${Date.now()}`,
           name,
           parent_id: currentFolder,
           created_at: new Date().toISOString(),
           sort_order: 0,
-        })
+        },
       });
       loadArchive();
     } catch (err) {
@@ -364,7 +354,7 @@ export function AssetTab() {
   const deleteFolder = async (folderId: string) => {
     if (!confirm('Delete this folder and all images in it?')) return;
     try {
-      await fetch(`/api/archive/folders/${folderId}`, { method: 'DELETE' });
+      await api.del(`/api/archive/folders/${folderId}`);
       if (currentFolder === folderId) setCurrentFolder(null);
       loadArchive();
     } catch (err) {
@@ -387,8 +377,7 @@ export function AssetTab() {
 
   const checkSwarmUIConnection = async () => {
     try {
-      const response = await fetch('/api/assets/swarmui/test');
-      const data = await response.json();
+      const data = await api.get<{ connected: boolean }>('/api/assets/swarmui/test');
       setSwarmUIConnected(data.connected);
     } catch {
       setSwarmUIConnected(false);
@@ -409,18 +398,14 @@ export function AssetTab() {
     try {
       let url: string | undefined;
       if (currentProject?.id) {
-        const res = await fetch(`/api/assets/upload/${encodeURIComponent(currentProject.id)}/${encodeURIComponent(panelId)}`, {
-          method: 'POST',
-          body: form,
-        });
-        const data = res.ok ? await res.json().catch(() => null) : null;
-        if (!data?.image) throw new Error(res.ok ? 'no image url in response' : `HTTP ${res.status}`);
+        const data = await api.post<{ image?: string } | null>(
+          `/api/assets/upload/${encodeURIComponent(currentProject.id)}/${encodeURIComponent(panelId)}`, { form });
+        if (!data?.image) throw new Error('no image url in response');
         url = data.image;
       } else {
         form.append('kind', 'upload');
-        const res = await fetch('/api/assets/file', { method: 'POST', body: form });
-        const data = res.ok ? await res.json().catch(() => null) : null;
-        if (!data?.url) throw new Error(res.ok ? 'no url in response' : `HTTP ${res.status}`);
+        const data = await api.post<{ url?: string } | null>('/api/assets/file', { form });
+        if (!data?.url) throw new Error('no url in response');
         url = data.url;
       }
       updatePanelImage(panelId, url!);
@@ -451,10 +436,9 @@ export function AssetTab() {
       console.log('[Generate] negative_prompt:', negPrompt, '| seed:', seed, '| panel.prompt:', panel.prompt);
       
       const removeBG = panel.prompt.removeBG || false;
-      const response = await fetch('/api/assets/swarmui/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      // an error status (e.g. 400 for a mature prompt that mentions a minor) lands in the catch
+      const data = await api.post<{ success?: boolean; image?: string; notice?: string; error?: string }>('/api/assets/swarmui/generate', {
+        json: {
           prompt,
           negative_prompt: negPrompt,
           seed,
@@ -462,10 +446,8 @@ export function AssetTab() {
           project_id: currentProject?.id || 'default',
           swarmui_address: settings.swarmui.address,
           remove_background: removeBG,
-        }),
+        },
       });
-
-      const data = await response.json();
 
       if (data.success && data.image) {
         updatePanelImage(panelId, data.image);
@@ -475,12 +457,12 @@ export function AssetTab() {
       } else {
         setPanelStatuses(prev => ({ ...prev, [panelId]: 'error' }));
         // detail: a refused request (HTTP 400, e.g. a mature prompt that mentions a minor)
-        setPanelErrors(prev => ({ ...prev, [panelId]: data.error || data.detail || 'Generation failed' }));
+        setPanelErrors(prev => ({ ...prev, [panelId]: data.error || 'Generation failed' }));
       }
     } catch (error) {
       console.error('Generation failed:', error);
       setPanelStatuses(prev => ({ ...prev, [panelId]: 'error' }));
-      setPanelErrors(prev => ({ ...prev, [panelId]: String(error) }));
+      setPanelErrors(prev => ({ ...prev, [panelId]: error instanceof ApiError ? errorMessage(error) : String(error) }));
     } finally {
       stopGenerating(panelId);
     }
@@ -623,8 +605,8 @@ export function AssetTab() {
                         <div className="flex justify-between items-center" style={{ padding: '6px 10px', width: '100%' }}>
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, fontSize: '12px' }}>{folder.name}</span>
                           <div style={{ display: 'flex', gap: '1px', alignItems: 'center', flexShrink: 0, marginLeft: '8px' }} onClick={e => e.stopPropagation()}>
-                            <button style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.6, padding: '3px', borderRadius: '3px', display: 'flex', alignItems: 'center' }} onClick={() => { const newName = prompt('Rename folder:', folder.name); if (newName) { fetch(`/api/archive/folders/${folder.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: newName }) }).then(() => loadArchive()); } }} data-tip={tip.renameFolder} aria-label={tip.renameFolder}><FiEdit2 size={11} /></button>
-                            <button style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.6, padding: '3px', borderRadius: '3px', display: 'flex', alignItems: 'center' }} onClick={() => { const g = prompt('Group name:', folder.group || ''); fetch(`/api/archive/folders/${folder.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ group: g || null }) }).then(() => loadArchive()); }} data-tip={tip.groupFolder} aria-label={tip.groupFolder}><FiLayers size={11} /></button>
+                            <button style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.6, padding: '3px', borderRadius: '3px', display: 'flex', alignItems: 'center' }} onClick={() => { const newName = prompt('Rename folder:', folder.name); if (newName) { api.patch(`/api/archive/folders/${folder.id}`, { json: { name: newName } }).catch(() => {}).then(() => loadArchive()); } }} data-tip={tip.renameFolder} aria-label={tip.renameFolder}><FiEdit2 size={11} /></button>
+                            <button style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.6, padding: '3px', borderRadius: '3px', display: 'flex', alignItems: 'center' }} onClick={() => { const g = prompt('Group name:', folder.group || ''); api.patch(`/api/archive/folders/${folder.id}`, { json: { group: g || null } }).catch(() => {}).then(() => loadArchive()); }} data-tip={tip.groupFolder} aria-label={tip.groupFolder}><FiLayers size={11} /></button>
                             <button style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.6, padding: '3px', borderRadius: '3px', display: 'flex', alignItems: 'center' }} onClick={() => downloadFolder(folder.id)} data-tip={tip.downloadFolder} aria-label={tip.downloadFolder}><FiDownload size={11} /></button>
                             <button style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.6, padding: '3px', borderRadius: '3px', display: 'flex', alignItems: 'center' }} onClick={() => deleteFolder(folder.id)} data-tip={tip.deleteFolder} aria-label={tip.deleteFolder}>×</button>
                           </div>

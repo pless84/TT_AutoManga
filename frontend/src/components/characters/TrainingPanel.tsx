@@ -4,6 +4,7 @@ import { useProjectStore } from '../../store/projectStore';
 import { useTranslation, fill } from '../../hooks/useTranslation';
 import { useTips } from '../../hooks/useTips';
 import { usePoll } from '../../hooks/usePoll';
+import { api } from '../../api/client';
 import type { Character } from '../../types';
 import { clampInt } from './clampInt';
 
@@ -50,11 +51,6 @@ function slugFor(name: string) {
 function triggerFor(name: string) {
   return 'am' + (name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20) || 'char');
 }
-async function jsonOrThrow(res: Response) {
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`);
-  return data;
-}
 
 export function TrainingPanel({ character }: { character: Character }) {
   const { t } = useTranslation();
@@ -87,10 +83,10 @@ export function TrainingPanel({ character }: { character: Character }) {
     try {
       let s = slug;
       if (!s) {
-        const list = await jsonOrThrow(await fetch(`/api/training/datasets?character_id=${encodeURIComponent(character.id)}`));
+        const list = await api.get<{ datasets?: { slug: string }[] }>('/api/training/datasets', { query: { character_id: character.id } });
         s = list.datasets?.[0]?.slug;
       }
-      setDataset(s ? await jsonOrThrow(await fetch(`/api/training/datasets/${s}`)) : null);
+      setDataset(s ? await api.get<Dataset>(`/api/training/datasets/${s}`) : null);
     } catch (e) { report(e); }
     setLoaded(true);
   }, [character.id]);
@@ -102,7 +98,7 @@ export function TrainingPanel({ character }: { character: Character }) {
   // the server's character list (the trainer set a LoRA on some other character)
   const refreshCharacters = useCallback(async () => {
     try {
-      const data = await jsonOrThrow(await fetch('/api/characters/'));
+      const data = await api.get<unknown>('/api/characters/');
       if (Array.isArray(data)) setCharacters(data);
     } catch (e) { report(e); }
   }, [setCharacters]);
@@ -112,7 +108,7 @@ export function TrainingPanel({ character }: { character: Character }) {
   const pollOnce = useCallback(async () => {
     try {
       const since = nextRef.current;
-      const data = await jsonOrThrow(await fetch(`/api/training/jobs/current?since=${since}`));
+      const data = await api.get<{ job: Job | null }>('/api/training/jobs/current', { query: { since } });
       const j: Job | null = data.job;
       if (!j) { setJob(null); return; }
       if (j.id !== jobIdRef.current) {
@@ -158,10 +154,9 @@ export function TrainingPanel({ character }: { character: Character }) {
   const create = async () => {
     setError(null);
     try {
-      setDataset(await jsonOrThrow(await fetch('/api/training/datasets', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, characterId: character.id }),
-      })));
+      setDataset(await api.post<Dataset>('/api/training/datasets', {
+        json: { ...form, characterId: character.id },
+      }));
     } catch (e) { report(e); }
   };
 
@@ -170,17 +165,14 @@ export function TrainingPanel({ character }: { character: Character }) {
     const body = new FormData();
     Array.from(files).forEach(f => body.append('files', f));
     try {
-      setDataset(await jsonOrThrow(await fetch(`/api/training/datasets/${dataset.slug}/upload`, { method: 'POST', body })));
+      setDataset(await api.post<Dataset>(`/api/training/datasets/${dataset.slug}/upload`, { form: body }));
     } catch (e) { report(e); }
   };
 
-  const post = async (path: string, payload?: unknown, method = 'POST') => {
+  const post = async <T = Dataset>(path: string, payload?: unknown, method: 'POST' | 'DELETE' = 'POST') => {
     setError(null);
     try {
-      return await jsonOrThrow(await fetch(path, {
-        method, headers: { 'Content-Type': 'application/json' },
-        body: payload === undefined ? undefined : JSON.stringify(payload),
-      }));
+      return await (method === 'DELETE' ? api.del<T>(path, { json: payload }) : api.post<T>(path, { json: payload }));
     } catch (e) { report(e); return null; }
   };
 
@@ -209,7 +201,7 @@ export function TrainingPanel({ character }: { character: Character }) {
     if (!dataset) return;
     const n = clampInt(steps, ...STEPS_RANGE);
     setSteps(String(n));
-    const d = await post('/api/training/jobs', { slug: dataset.slug, characterId: character.id, steps: n });
+    const d = await post<{ job?: Job }>('/api/training/jobs', { slug: dataset.slug, characterId: character.id, steps: n });
     if (d?.job) { jobIdRef.current = null; nextRef.current = 0; pollJob(); }
   };
   const stop = async () => { if (await post('/api/training/jobs/current/stop')) pollJob(); };

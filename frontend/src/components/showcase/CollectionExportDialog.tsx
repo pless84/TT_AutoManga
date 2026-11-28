@@ -7,6 +7,7 @@ import { clampScale, exportPercent } from './collectionUtils';
 import { matureNames } from './rating';
 import type { Collection, CollectionExportJob } from './collectionUtils';
 import { useExportScale } from '../../hooks/useExportScale';
+import { api, ApiError } from '../../api/client';
 
 type Format = 'pdf' | 'zip' | 'both';
 
@@ -34,9 +35,7 @@ export function CollectionExportDialog({ collection, onClose }: {
   // poll the running job once a second
   usePoll(async (signal) => {
     try {
-      const r = await fetch(`/api/collections/exports/${jobId}`);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const data = (await r.json()) as CollectionExportJob;
+      const data = await api.get<CollectionExportJob>(`/api/collections/exports/${jobId}`);
       if (!signal.aborted) setJob(data);
     } catch (e) {
       if (!signal.aborted) setError(String(e));
@@ -48,24 +47,17 @@ export function CollectionExportDialog({ collection, onClose }: {
     setError(null);
     setJob(null);
     try {
-      const r = await fetch(`/api/collections/${collection.id}/export`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await api.post<CollectionExportJob>(`/api/collections/${collection.id}/export`, {
+        json: {
           format, scale: clampScale(scale), pageNumbers,
           episodeTitlePages: titlePages, cover,
-        }),
+        },
       });
-      const data = await r.json().catch(() => ({}));
-      if (r.status === 409) {
-        setError(t.showcase.exportBusy);
-      } else if (!r.ok) {
-        setError(fill(t.showcase.exportFailed, { error: data.detail || `HTTP ${r.status}` }));
-      } else {
-        setJob(data as CollectionExportJob);
-      }
+      setJob(data);
     } catch (e) {
-      setError(fill(t.showcase.exportFailed, { error: String(e) }));
+      if (e instanceof ApiError && e.status === 409) setError(t.showcase.exportBusy);
+      else if (e instanceof ApiError) setError(fill(t.showcase.exportFailed, { error: e.message }));
+      else setError(fill(t.showcase.exportFailed, { error: String(e) }));
     } finally {
       setStarting(false);
     }
