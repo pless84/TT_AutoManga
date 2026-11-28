@@ -1,5 +1,6 @@
 import type { ComposerPage, ImageElement, TextElement, BubbleElement } from '../../types';
 import { tailGeometry, wedgePath, parseStars, SERVER_INSET, type TailGeometry } from './tailGeometry';
+import { imageRects } from './imageRects';
 
 export function renderPageToImage(page: ComposerPage): Promise<string> {
   return new Promise(resolve => {
@@ -80,36 +81,9 @@ function drawImageEl(
   ctx.rect(x, y, ew, eh);
   ctx.clip();
 
-  // object-fit: cover behavior
-  const imgW = img.naturalWidth;
-  const imgH = img.naturalHeight;
-  const imgAspect = imgW / imgH;
-  const slotAspect = ew / eh;
-
-  let sx: number, sy: number, sw: number, sh: number;
-  if (imgAspect > slotAspect) {
-    // image wider than slot → crop sides
-    sh = imgH;
-    sw = imgH * slotAspect;
-    sx = (imgW - sw) / 2;
-    sy = 0;
-  } else {
-    // image taller than slot → crop top/bottom
-    sw = imgW;
-    sh = imgW / slotAspect;
-    sx = 0;
-    sy = (imgH - sh) / 2;
-  }
-
-  // Apply cropArea offset if present
-  if (el.cropArea) {
-    const ca = el.cropArea;
-    sx = ca.x * imgW;
-    sy = ca.y * imgH;
-    sw = ca.width * imgW;
-    sh = ca.height * imgH;
-  }
-
+  // object-fit: cover, or the cropArea. This legacy fallback draws into the whole frame: it
+  // ignores imageScale/imageOffsetX/Y (the `dest` rect), unlike the server renderer and Canvas.
+  const [sx, sy, sw, sh] = imageRects(el, ew, eh, img.naturalWidth, img.naturalHeight).source;
   ctx.drawImage(img, sx, sy, sw, sh, x, y, ew, eh);
   ctx.restore();
 }
