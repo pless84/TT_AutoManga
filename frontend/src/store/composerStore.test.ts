@@ -72,6 +72,36 @@ describe('composerStore undo history', () => {
   });
 });
 
+describe('composerStore loading', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('loads a project and its base; a failed load says why and keeps the pages', async () => {
+    load([page('p1', [box('a')])], 'proj-old');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"detail":"project not found"}', { status: 404 })));
+    await expect(useComposerStore.getState().loadProject('gone')).rejects.toThrow('project not found');
+    expect(useComposerStore.getState().projectId).toBe('proj-old');
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      project: { id: 'proj-new', name: 'New', composerPages: [page('p9', [box('z')])] }, pagesBase: 'b9',
+    }))));
+    await useComposerStore.getState().loadProject('proj-new');
+    const st = useComposerStore.getState();
+    expect(st.projectId).toBe('proj-new');
+    expect(st.pagesBase).toBe('b9');
+    expect(st.pages[0].id).toBe('p9');
+    expect(st.currentPageId).toBe('p9');
+  });
+
+  it('a page action records an undo step in the history slice', () => {
+    load([page('p1', [box('a')])]);
+    useComposerStore.getState().addPage('blank');
+    expect(useComposerStore.getState().pages).toHaveLength(2);
+    expect(useComposerStore.getState()._past).toHaveLength(1);
+    useComposerStore.getState().undo();
+    expect(useComposerStore.getState().pages).toHaveLength(1);
+  });
+});
+
 describe('composerStore savePages', () => {
   afterEach(() => vi.unstubAllGlobals());
 
