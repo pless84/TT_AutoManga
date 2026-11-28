@@ -190,7 +190,8 @@ frontend/src/
     index.ts             # EN/ZH translations
   store/
     projectStore.ts      # Zustand store for projects (persisted)
-    composerStore.ts     # Zustand store for canvas (non-persisted)
+    composerStore.ts     # Zustand store for canvas (non-persisted), composed of
+    composer/            #   its slices: pages, elements, history, ui, persistence, templates
   types/
     index.ts             # All TypeScript interfaces (Panel, PromptData, ComposerPage, etc.)
   hooks/

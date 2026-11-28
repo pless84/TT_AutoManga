@@ -1,5 +1,5 @@
 """Built-in composer templates, transcribed from
-frontend/src/store/composerStore.ts (TEMPLATES + genRows).
+frontend/src/store/composer/templates.ts (TEMPLATES + genRows).
 
 The frontend keeps its own copy; this module is the backend source of truth
 for the agent pipeline. A test asserts the id set matches the frontend file.
