@@ -1,18 +1,23 @@
 """Agent API: page preview, local upscale and project export."""
 import asyncio
 import base64
+import hashlib
 import io
+import json
 import logging
+import threading
 import time
-from typing import Any, Dict
+from collections import OrderedDict
+from typing import Any, Dict, Optional
 
 import httpx
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from PIL import Image
 from pydantic import BaseModel
 
 from ...render import render_page
 from ...render.export_service import export_pages
+from ...render.resolve import ref_stamp
 from ...services.generation import ref_to_dataurl
 from ..export_options import ExportOptionsMixin
 from ._common import assets, exports_dir, find_page, load_or_404, resolve
@@ -26,20 +31,103 @@ router = APIRouter()
 # Preview & export
 # ---------------------------------------------------------------------------
 
+PREVIEW_FORMATS = {"png": "image/png", "jpeg": "image/jpeg"}
+PREVIEW_CACHE_BYTES = 64 * 1024 * 1024   # rendered previews kept in memory
+
+
+class _PreviewCache:
+    """Rendered preview bytes by key, most recently used first, up to
+    PREVIEW_CACHE_BYTES. The key covers the page JSON, the render options
+    and the stamp of every file the page draws, so an edit (or a replaced
+    image) is a new key."""
+
+    def __init__(self, max_bytes: int):
+        self.max_bytes = max_bytes
+        self._cache: "OrderedDict[str, bytes]" = OrderedDict()
+        self._used = 0
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> Optional[bytes]:
+        with self._lock:
+            data = self._cache.get(key)
+            if data is not None:
+                self._cache.move_to_end(key)
+            return data
+
+    def put(self, key: str, data: bytes) -> None:
+        if len(data) > self.max_bytes // 4:
+            return
+        with self._lock:
+            if key in self._cache:
+                return
+            self._cache[key] = data
+            self._used += len(data)
+            while self._used > self.max_bytes:
+                _, old = self._cache.popitem(last=False)
+                self._used -= len(old)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._cache.clear()
+            self._used = 0
+
+
+preview_cache = _PreviewCache(PREVIEW_CACHE_BYTES)
+
+
+def _preview_key(page: Dict[str, Any], scale: float, fmt: str, quality: int) -> str:
+    stamps = sorted({json.dumps(ref_stamp(el.get(k), assets()))
+                     for el in page.get("elements", []) if isinstance(el, dict)
+                     for k in ("src", "originalSrc") if isinstance(el.get(k), str)})
+    blob = json.dumps([page, scale, fmt, quality, stamps], sort_keys=True,
+                      separators=(",", ":"), default=str)
+    return hashlib.sha1(blob.encode("utf-8")).hexdigest()
+
+
 @router.get("/projects/{project_id}/pages/{page_id}/preview.png")
-async def page_preview(project_id: str, page_id: str, scale: float = 2.0):
+async def page_preview(request: Request, project_id: str, page_id: str,
+                       scale: float = 2.0, format: str = "png",
+                       quality: int = 90, v: Optional[str] = None):
+    """One page rendered server-side. ``format=jpeg`` (``quality`` 1-100,
+    default 90) is ~100x faster to encode and ~4x smaller than PNG: use it
+    to show pages; PNG (fast compression) keeps every pixel for agents.
+    ``v`` (any value, e.g. the project's updatedAt) makes the response
+    cacheable for good: a new value is a new URL. Without it the browser
+    revalidates with the ETag."""
+    fmt = format.lower()
+    if fmt == "jpg":
+        fmt = "jpeg"
+    if fmt not in PREVIEW_FORMATS:
+        raise HTTPException(status_code=400, detail="format must be png or jpeg")
+    quality = min(100, max(1, quality))
     project = await asyncio.to_thread(load_or_404, project_id)
     page = find_page(project, page_id)
     scale = min(8.0, max(0.5, scale))
-    # CPU-bound PIL work: keep the event loop (and every other request) free
-    png = await asyncio.to_thread(_render_png, page, scale)
-    return Response(content=png, media_type="image/png")
+    key = await asyncio.to_thread(_preview_key, page, scale, fmt, quality)
+    etag = f'"{key}"'
+    headers = {"ETag": etag,
+               "Cache-Control": "private, max-age=31536000, immutable" if v
+               else "private, no-cache"}
+    if etag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=headers)
+    data = preview_cache.get(key)
+    if data is None:
+        # CPU-bound PIL work: keep the event loop (and every other request) free
+        data = await asyncio.to_thread(_render_preview, page, scale, fmt, quality)
+        preview_cache.put(key, data)
+    return Response(content=data, media_type=PREVIEW_FORMATS[fmt], headers=headers)
 
 
-def _render_png(page: Dict[str, Any], scale: float) -> bytes:
+def _render_preview(page: Dict[str, Any], scale: float, fmt: str = "png",
+                    quality: int = 90) -> bytes:
     img = render_page(page, scale, resolve)
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    if fmt == "jpeg":
+        img.convert("RGB").save(buf, format="JPEG", quality=quality)
+    else:
+        # a preview is looked at, not archived: zlib level 1 encodes ~3.5x
+        # faster than the default 6 for ~10% more bytes
+        img.save(buf, format="PNG", compress_level=1)
     return buf.getvalue()
 
 

@@ -52,9 +52,9 @@ export function PagesStep({ state, update, project, refresh, run, busy, goTo, w,
         <div className="wizard-pages">
           {[...pages].sort((a, b) => a.order - b.order).map((pg, i) => (
             <a key={pg.id} className="wizard-page" target="_blank" rel="noreferrer"
-              href={`/api/agent/projects/${encodeURIComponent(project.id)}/pages/${encodeURIComponent(pg.id)}/preview.png?scale=2`}>
+              href={`/api/agent/projects/${encodeURIComponent(project.id)}/pages/${encodeURIComponent(pg.id)}/preview.png?scale=2&format=jpeg&quality=92`}>
               <img loading="lazy" alt={fill(w.pages.pageN, { n: i + 1 })}
-                src={`/api/agent/projects/${encodeURIComponent(project.id)}/pages/${encodeURIComponent(pg.id)}/preview.png?scale=0.6&v=${stamp}`} />
+                src={`/api/agent/projects/${encodeURIComponent(project.id)}/pages/${encodeURIComponent(pg.id)}/preview.png?scale=0.6&format=jpeg&v=${stamp}`} />
               <span className="text-sm text-secondary">{fill(w.pages.pageN, { n: i + 1 })}</span>
             </a>
           ))}

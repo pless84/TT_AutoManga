@@ -480,7 +480,7 @@ export function ShowcaseTab() {
 /** Server-rendered page preview: same renderer as export (overlays, corners, borders, image offset/scale). */
 function previewUrl(project: Project, page: ComposerPage) {
   const v = encodeURIComponent(project.updatedAt || '');
-  return `/api/agent/projects/${encodeURIComponent(project.id)}/pages/${encodeURIComponent(page.id)}/preview.png?scale=1&v=${v}`;
+  return `/api/agent/projects/${encodeURIComponent(project.id)}/pages/${encodeURIComponent(page.id)}/preview.png?scale=1&format=jpeg&v=${v}`;
 }
 
 function ReaderPage({ src, label, visible }: { src: string; label: string; visible: boolean }) {

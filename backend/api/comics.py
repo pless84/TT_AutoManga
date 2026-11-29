@@ -159,6 +159,30 @@ def _cached_summary(path: Path) -> Dict[str, Any]:
     return summary
 
 
+# automanga.json path -> (stat key, project id): the run poll (every second)
+# needs only the id, not a summary of the script, which a painting run
+# invalidates with every panel it writes
+_project_id_cache: Dict[str, Any] = {}
+
+
+def _project_id(name: str, uncut: bool = False) -> Optional[str]:
+    path = _out_dir(name, uncut) / "automanga.json"
+    key = _stat_key(path)
+    if key is None:
+        return None
+    with _summary_cache_lock:
+        hit = _project_id_cache.get(str(path))
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    try:
+        project_id = json.loads(path.read_text()).get("project_id")
+    except Exception:
+        project_id = None
+    with _summary_cache_lock:
+        _project_id_cache[str(path)] = (key, project_id)
+    return project_id
+
+
 @router.get("/scripts")
 def list_scripts():
     """The scripts with their summaries (a threadpool handler: file reads)."""
@@ -598,17 +622,16 @@ def _snapshot(run: Dict[str, Any], since: int = 0) -> Dict[str, Any]:
     if idx is None:
         idx = _line_index[run["log"]] = _LogIndex(log)
     lines, total = idx.lines(since, include_partial=status != "running")
-    summary = None
-    try:
-        summary = _cached_summary(_script_path(run["script"]))
-    except Exception:
-        pass
     uncut = bool(run.get("uncut"))
+    try:
+        project_id = _project_id(run["script"], uncut)
+    except Exception:
+        project_id = None
     return {"id": run["id"], "script": run["script"], "mode": run["mode"],
             "face": run["face"], "status": status, "exit_code": code,
             "started": run["started"], "ended": ended,
             "lines": lines, "next": total,
-            "project_id": summary and summary["uncut_project_id" if uncut else "project_id"],
+            "project_id": project_id,
             **({"uncut": True} if uncut else {})}
 
 

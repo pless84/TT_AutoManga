@@ -336,6 +336,11 @@ curl -s -X POST $BASE/api/agent/projects/$PID/plan-pages -H 'Content-Type: appli
 curl -s -X DELETE $BASE/api/agent/projects/$PID/pages/<PAGE_ID>
 curl -s -X PUT $BASE/api/agent/projects/$PID/pages/order -H 'Content-Type: application/json' \
   -d '{"page_ids":["<page2>","<page1>"]}'
+#     Many at once, in one save (all or nothing; add = POST .../pages bodies,
+#     appended in order; unknown remove ids are ignored) → {added: [{page,
+#     warnings}], removed, page_ids} (page_ids = the new full order):
+curl -s -X POST $BASE/api/agent/projects/$PID/pages/replace -H 'Content-Type: application/json' \
+  -d '{"add":[{"template":{"kind":"builtin","id":"manga-4"},"panel_ids":["panel_1"]}],"remove":["<old page>"]}'
 # 5d. Cover page: full-bleed art + outlined title, inserted as page 1.
 #     Generate art first (POST /generate kind="cover"), or reuse a panel:
 curl -s -X POST $BASE/api/agent/projects/$PID/cover -H 'Content-Type: application/json' \
@@ -356,6 +361,12 @@ curl -s -X PATCH $BASE/api/agent/projects/$PID/pages/<PAGE_ID>/elements/<EL_ID> 
 
 # 7. LOOK at your page, then iterate (preview-render → adjust → re-render)
 curl -s "$BASE/api/agent/projects/$PID/pages/<PAGE_ID>/preview.png?scale=2" -o page1.png
+#    PNG by default (fast zlib level, every pixel). format=jpeg (&quality=1-100,
+#    default 90) encodes ~100x faster at a quarter of the bytes: what the UI
+#    shows. Renders are cached in memory (keyed on the page JSON, options and
+#    the image files' stamps) and carry an ETag (304 on If-None-Match); with
+#    &v=<anything, e.g. updatedAt> the response is cacheable for good. Decoded
+#    images are shared between requests, so a re-render costs ~0.2 s.
 
 # 8. Register locally-processed images as assets (e.g. your own matting/crop
 #    output) without binding them to a panel:
@@ -590,6 +601,8 @@ reproducible outside the asset index.
 - `GET /api/agent/assets/{asset_id}` returns the generation-time metadata
   recorded for every asset (prompt, seed, model, alpha method) — your memory
   for reproducing or tweaking a panel after the fact.
+  `POST /api/agent/assets/lookup {ids: [...]}` (≤ 5000) answers it for many
+  at once: `{assets: {id: {asset, url, file_exists} | null}}`.
 - The in-memory job table is lost on server restart — just re-submit.
 - `POST /api/assets/file` registers arbitrary image bytes (e.g. your own
   post-processing output) as a reusable asset.
