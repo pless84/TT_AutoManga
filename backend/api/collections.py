@@ -78,7 +78,7 @@ def _or_404(cid: str) -> Dict[str, Any]:
 
 
 @router.get("")
-async def list_collections():
+def list_collections():
     return {"collections": _summaries(store.list_collections())}
 
 
@@ -89,7 +89,7 @@ class CreateCollectionRequest(BaseModel):
 
 
 @router.post("")
-async def create_collection(req: CreateCollectionRequest):
+def create_collection(req: CreateCollectionRequest):
     try:
         col = store.create_collection(req.name, req.projectIds, req.description)
     except store.CollectionError as e:
@@ -98,7 +98,7 @@ async def create_collection(req: CreateCollectionRequest):
 
 
 @router.post("/auto-group")
-async def auto_group():
+def auto_group():
     """Group projects named "<Title> — <Subtitle>" (or sharing a name) into
     auto collections; manual collections are never touched."""
     result = store.auto_group(storage.list_projects())
@@ -120,7 +120,7 @@ def _job_view(job: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @router.get("/exports/{job_id}")
-async def get_export(job_id: str):
+def get_export(job_id: str):
     with _jobs_lock:
         job = _jobs.get(job_id)
         if job is None:
@@ -167,7 +167,7 @@ def _run_export(job: Dict[str, Any], col: Dict[str, Any], episodes, req: Collect
 
 
 @router.post("/{collection_id}/export")
-async def export_collection(collection_id: str, req: CollectionExportRequest):
+def export_collection(collection_id: str, req: CollectionExportRequest):
     col = _or_404(collection_id)
     if req.format not in ("pdf", "zip", "both"):
         raise HTTPException(status_code=400, detail="format must be pdf|zip|both")
@@ -210,7 +210,7 @@ async def export_collection(collection_id: str, req: CollectionExportRequest):
 # ---------------------------------------------------------------- one collection
 
 @router.get("/{collection_id}")
-async def get_collection(collection_id: str):
+def get_collection(collection_id: str):
     return {"collection": _summaries([_or_404(collection_id)])[0]}
 
 
@@ -222,7 +222,7 @@ class UpdateCollectionRequest(BaseModel):
 
 
 @router.patch("/{collection_id}")
-async def update_collection(collection_id: str, req: UpdateCollectionRequest):
+def update_collection(collection_id: str, req: UpdateCollectionRequest):
     changes = req.model_dump(exclude_unset=True)
     try:
         col = store.update_collection(collection_id, changes)
@@ -234,7 +234,7 @@ async def update_collection(collection_id: str, req: UpdateCollectionRequest):
 
 
 @router.delete("/{collection_id}")
-async def delete_collection(collection_id: str):
+def delete_collection(collection_id: str):
     """Delete the collection only; its projects are untouched."""
     if not store.delete_collection(collection_id):
         raise HTTPException(status_code=404, detail="Collection not found")

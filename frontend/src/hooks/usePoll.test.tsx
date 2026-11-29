@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { usePoll, type PollOptions } from './usePoll';
+import { untilVisible, usePoll, type PollOptions } from './usePoll';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -135,5 +135,25 @@ describe('usePoll', () => {
     act(() => root.unmount());
     expect(signal!.aborted).toBe(true);
     root = createRoot(host);   // for afterEach
+  });
+});
+
+describe('untilVisible', () => {
+  it('resolves at once when visible, else when the page comes back', async () => {
+    await expect(untilVisible()).resolves.toBeUndefined();
+
+    visibility = 'hidden';
+    let done = false;
+    void untilVisible().then(() => { done = true; });
+    await advance(10_000);
+    expect(done).toBe(false);
+    document.dispatchEvent(new Event('visibilitychange'));   // still hidden
+    await advance(0);
+    expect(done).toBe(false);
+
+    visibility = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    await advance(0);
+    expect(done).toBe(true);
   });
 });

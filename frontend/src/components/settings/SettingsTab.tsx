@@ -1,5 +1,5 @@
 import { FiSave, FiRefreshCw, FiCheck } from 'react-icons/fi';
-import { useTips } from '../../hooks/useTips';
+import { useSettingsTips } from '../../i18n/tips/settings';
 import { IpAdapterSection, TrainingSection } from './ReferenceTrainingSettings';
 import { ApiSection } from './ApiSection';
 import { SwarmUISection } from './SwarmUISection';
@@ -9,7 +9,7 @@ import { AccessSection } from './AccessSection';
 import { useSettingsData } from './useSettingsData';
 
 export function SettingsTab() {
-  const tip = useTips().settings;
+  const tip = useSettingsTips();
   const {
     localSettings, setLocalSettings, isSaving, saveSuccess, saveError,
     ipadapter, setIpadapter, training, setTraining, defaultRating, setDefaultRating,

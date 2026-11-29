@@ -840,3 +840,6 @@ export const zh: TranslationKeys = {
     },
   },
 };
+
+// the tooltips ride in this chunk too (i18n/tips/index.ts)
+export { zhTips as tips } from './tips/zh';

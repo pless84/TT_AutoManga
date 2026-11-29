@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from typing import Optional, List, Dict, Any
 import base64
 import binascii
+import copy
 import json
 import logging
 import math
@@ -70,15 +71,41 @@ class CharacterInput(BaseModel):
     updatedAt: Optional[str] = None
 
 
+# The parsed library, keyed by the file's path and stat: the Characters tab and
+# every generation read it, and it can hold megabytes of data-URL sheets.
+# Writes replace the file (atomic_write_json), so its stat changes with them,
+# also for an edit made outside this process.
+_cache: Dict[str, Any] = {"key": None, "characters": []}
+_cache_lock = threading.Lock()
+
+
+def _stat_key(path) -> Optional[tuple]:
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        return None
+    return (str(path), st.st_mtime_ns, st.st_size, st.st_ino)
+
+
 def _load_characters() -> List[Dict[str, Any]]:
-    if CHARACTERS_FILE.exists():
-        with open(CHARACTERS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return []
+    """The library as a fresh list (callers may change it)."""
+    key = _stat_key(CHARACTERS_FILE)
+    if key is None:
+        return []
+    with _cache_lock:
+        if _cache["key"] == key:
+            return copy.deepcopy(_cache["characters"])
+    with open(CHARACTERS_FILE, "r", encoding="utf-8") as f:
+        characters = json.load(f)
+    with _cache_lock:
+        _cache.update(key=key, characters=characters)
+    return copy.deepcopy(characters)
 
 
 def _save_characters(characters: List[Dict[str, Any]]) -> None:
     atomic_write_json(CHARACTERS_FILE, characters, indent=2, ensure_ascii=False)
+    with _cache_lock:   # the next read is a copy of what was just written
+        _cache.update(key=_stat_key(CHARACTERS_FILE), characters=copy.deepcopy(characters))
 
 
 @contextmanager
@@ -125,7 +152,7 @@ def migrate_character_images(characters: List[Dict[str, Any]]) -> Dict[str, int]
 
 
 @router.post("/migrate-images")
-async def migrate_images():
+def migrate_images():
     """Convert every library character's data-URL sheet into an asset (the
     Characters tab's "move photos out of characters.json" button)."""
     with edit_characters() as characters:
@@ -136,27 +163,27 @@ async def migrate_images():
 
 
 @router.get("/")
-async def list_characters():
+def list_characters():
     with CHARACTERS_LOCK:
         return _load_characters()
 
 
 @router.post("/")
-async def save_characters(characters: List[CharacterInput]):
+def save_characters(characters: List[CharacterInput]):
     with CHARACTERS_LOCK:
         _save_characters([c.model_dump() for c in characters])
     return {"success": True}
 
 
 @router.post("/add")
-async def add_character(character: CharacterInput):
+def add_character(character: CharacterInput):
     with edit_characters() as characters:
         characters.append(character.model_dump())
     return {"success": True}
 
 
 @router.patch("/{character_id}")
-async def update_character(character_id: str, updates: Dict[str, Any]):
+def update_character(character_id: str, updates: Dict[str, Any]):
     if "lora" in updates:
         # null or a name-less entry clears it; anything else must be {name, weight, trigger}
         lora = updates["lora"]
@@ -192,7 +219,7 @@ async def update_character(character_id: str, updates: Dict[str, Any]):
 
 
 @router.delete("/{character_id}")
-async def delete_character(character_id: str):
+def delete_character(character_id: str):
     with edit_characters() as characters:
         characters[:] = [c for c in characters if c["id"] != character_id]
     return {"success": True}

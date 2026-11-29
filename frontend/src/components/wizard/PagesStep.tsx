@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { FiLayers } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
 import { prefersVerticalBubbles } from './wizardLogic';
 import { api } from '../../api/client';
 import { Nav, Tip, type StepProps } from './wizardShared';
 
 export function PagesStep({ state, update, project, refresh, run, busy, goTo, w, pages, panels }: StepProps) {
-  const tip = useTips().wizard;
+  const tip = useWizardTips();
   const [stamp, setStamp] = useState(() => Date.now());
 
   const build = () => run('build', async () => {

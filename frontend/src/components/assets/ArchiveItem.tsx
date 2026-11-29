@@ -1,4 +1,4 @@
-import { useTips } from '../../hooks/useTips';
+import { useAssetsTips } from '../../i18n/tips/assets';
 import type { TranslationKeys } from '../../i18n';
 import type { ArchiveFolderMeta, ArchiveImageMeta } from './assetTypes';
 import { useImageAspectRatio } from './useImageAspectRatio';
@@ -22,7 +22,7 @@ export interface ArchiveItemProps {
  * cascading across the whole list.
  */
 export function ArchiveItem({ img, isSelected, isMoveMenuOpen, folders, onSelect, onDelete, onToggleMoveMenu, onMove, t }: ArchiveItemProps) {
-  const tip = useTips().assets;
+  const tip = useAssetsTips();
   const src = thumbUrl(`/api/archive/images/${img.id}/serve`, 512);
   const { aspectRatio, onLoad } = useImageAspectRatio(src, '2 / 3');
   return (

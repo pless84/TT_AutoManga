@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FiUpload, FiUser, FiEdit3 } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
 import { useStoryImport } from '../storyboard/useStoryImport';
 import { castNote } from './wizardLogic';
 import { CastSwap } from './CastSwap';
@@ -10,7 +10,7 @@ import { thumbUrl } from '../../api/thumbs';
 import { Nav, Tip, type StepProps, type WizardProject } from './wizardShared';
 
 export function StoryStep({ state, update, project, refresh, run, busy, goTo, w, library }: StepProps) {
-  const tip = useTips().wizard;
+  const tip = useWizardTips();
   const [name, setName] = useState(project?.name || '');
   const [existing, setExisting] = useState<{ id: string; name: string; stats: { panels: number } }[]>([]);
   useEffect(() => {
@@ -40,7 +40,11 @@ export function StoryStep({ state, update, project, refresh, run, busy, goTo, w,
     const id = await ensureProject();
     await api.post('/api/agent/storyboard', {
       json: { project_id: id, text: state.storyText + castNote(state.cast, library), detail_level: state.detailLevel, replace: true },
-    }).catch((e: Error) => { throw new Error(`${e.message} — ${w.story.llmHint}`); });
+    }).catch((e: Error) => {
+      // the endpoint/key hint only helps when the model could not be reached;
+      // a reply it could not read already says what to do
+      throw new Error(/invalid JSON/.test(e.message) ? e.message : `${e.message} — ${w.story.llmHint}`);
+    });
     await refresh(id);
     goTo('panels');
   });

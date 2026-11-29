@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect, useMemo, memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { FiPlus } from 'react-icons/fi';
 import { useComposerStore } from '../../store/composerStore';
-import { useTips } from '../../hooks/useTips';
+import { useComposerTips } from '../../i18n/tips/composer';
 import { ImagePicker } from './ImagePicker';
 import { DEFAULT_CORNERS } from '../../types';
 import { tailGeometry, wedgePath } from './tailGeometry';
@@ -688,7 +688,7 @@ const ElementRenderer = memo(function ElementRenderer({
   onTextContentChange,
   setEditingId,
 }: ElementRendererProps) {
-  const tips = useTips().composer;
+  const tips = useComposerTips();
   const isDraggable = activeTool === 'select' && !el.locked;
 
   // Frames (image-slot + image + page-image) share quadrilateral rendering:
@@ -864,7 +864,7 @@ function FrameElement({
   onImageMouseDown,
   onDoubleClick,
 }: FrameElementProps) {
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   const corners = el.corners ?? DEFAULT_CORNERS;
   const polygonPts = `${corners.tl.x}% ${corners.tl.y}%, ${corners.tr.x}% ${corners.tr.y}%, ${corners.br.x}% ${corners.br.y}%, ${corners.bl.x}% ${corners.bl.y}%`;
   const svgPts = `${corners.tl.x},${corners.tl.y} ${corners.tr.x},${corners.tr.y} ${corners.br.x},${corners.br.y} ${corners.bl.x},${corners.bl.y}`;

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterable, Iterator, List, Optional, Tuple
 from PIL import Image
 from . import render_page
+from .resolve import memo_resolver
 
 # Maximum viewer compatibility: embed images without an ASCII85 layer. Some
 # PDF viewers render A85+Flate filter arrays as blank pages.
@@ -325,7 +326,8 @@ def write_export(rendered: Iterable[Tuple[dict, Image.Image]], fmt: str,
 def _render_all(pages: List[dict], scale: float, resolve, page_numbers: bool,
                 opts: ExportOptions) -> Iterator[Tuple[dict, Image.Image]]:
     """Render one page at a time: a long export must never hold every page
-    image in memory at once."""
+    image in memory at once. Images are decoded once per export (memo_resolver)."""
+    resolve = memo_resolver(resolve)
     for i, page in enumerate(pages):
         s = opts.page_scale(page, scale)
         img = render_page(page, s, resolve)

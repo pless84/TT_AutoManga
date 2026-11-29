@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FiAlertTriangle, FiCheck, FiRefreshCw, FiX, FiZap } from 'react-icons/fi';
 import { fill, useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useComicsTips } from '../../i18n/tips/comics';
 import { api } from '../../api/client';
 import { resolveBlock, type AiBlock, type TargetKind } from './aiBlock';
 import type { OutlineKind, OutlineWords } from './outline';
@@ -78,7 +78,7 @@ export function PlanStatus({ plan }: { plan: { ok: boolean; error: string | null
 export function AiRewrite({ script, text, caret, model, target, words, onLockChange, onAccept, onClose }: Props) {
   const { t } = useTranslation();
   const c = t.comics;
-  const tip = useTips().comics;
+  const tip = useComicsTips();
   const [kind, setKind] = useState<TargetKind | null>(target?.kind ?? null);
   const anchor = target ? (target.anchor ?? target.start) : caret.start;
   const [action, setAction] = useState<AiAction>('enrich_description');

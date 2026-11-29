@@ -2,7 +2,7 @@ import { useState, useCallback, memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useComposerStore } from '../../store/composerStore';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useComposerTips } from '../../i18n/tips/composer';
 import type { TranslationKeys } from '../../i18n';
 import { DEFAULT_CORNERS } from '../../types';
 import type {
@@ -26,7 +26,7 @@ type CornerKey = 'tl' | 'tr' | 'br' | 'bl';
 // component only when its own store selections change
 export const PropertiesPanel = memo(function PropertiesPanel() {
   const { t } = useTranslation();
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   const {
     updateElement,
     removeElement,
@@ -147,7 +147,7 @@ function PageLevelControls({
   onBorderChange: (width: number) => void;
   onSnap: () => void;
 }) {
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   const [gapPercent, setGapPercent] = useState(2);
   const [borderWidth, setBorderWidth] = useState(currentBorderWidth);
   const [syncedBorderWidth, setSyncedBorderWidth] = useState(currentBorderWidth);
@@ -263,7 +263,7 @@ function PositionSizeProps({
   element: ComposerElement;
   updateElement: (id: string, u: Partial<ComposerElement>) => void;
 }) {
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   return (
     <div className="composer-prop-group">
       <span className="composer-prop-label">Position &amp; Size</span>
@@ -336,7 +336,7 @@ function CornerProps({
   element: ComposerElement;
   updateElement: (id: string, u: Partial<ComposerElement>) => void;
 }) {
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   const corners: QuadCorners = element.corners ?? DEFAULT_CORNERS;
   const labels: Record<CornerKey, string> = {
     tl: 'Top-Left',
@@ -403,7 +403,7 @@ function ImageProps({
   element: ImageElement | PageImageElement;
   updateElement: (id: string, u: Partial<ComposerElement>) => void;
 }) {
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   const openImagePicker = useComposerStore(s => s.openImagePicker);
   const offX = element.imageOffsetX ?? 0;
   const offY = element.imageOffsetY ?? 0;
@@ -551,7 +551,7 @@ function BubbleProps({
   updateElement: (id: string, u: Partial<ComposerElement>) => void;
   t: TranslationKeys;
 }) {
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   const bubbleTypes: BubbleType[] = ['speech', 'thought', 'shout', 'whisper', 'narration', 'inner-voice'];
   const tailPositions: TailPosition[] = ['top', 'bottom', 'left', 'right'];
   const directions: TextDirection[] = ['horizontal', 'vertical'];
@@ -727,7 +727,7 @@ function TextProps({
   updateElement: (id: string, u: Partial<ComposerElement>) => void;
   t: TranslationKeys;
 }) {
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   const directions: TextDirection[] = ['horizontal', 'vertical'];
   const aligns: Array<'left' | 'center' | 'right'> = ['left', 'center', 'right'];
 

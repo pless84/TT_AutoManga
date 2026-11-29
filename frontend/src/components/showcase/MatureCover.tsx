@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useShowcaseTips } from '../../i18n/tips/showcase';
 import { revealMature, useRevealedMature } from './rating';
 
 /** A cover thumbnail; a mature project's stays blurred until clicked (once per session).
@@ -14,7 +14,7 @@ export function MatureCover({ id, src, alt, mature, interactive = true, placehol
   placeholder: ReactNode;
 }) {
   const { t } = useTranslation();
-  const tip = useTips().showcase;
+  const tip = useShowcaseTips();
   const revealed = useRevealedMature();
   if (!src) return <>{placeholder}</>;
   const hidden = mature && !revealed.has(id);

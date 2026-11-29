@@ -7,7 +7,20 @@ export interface PollOptions {
   immediate?: boolean;
 }
 
-const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+export const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+/** Resolves at once while the page is visible, else when it becomes visible again. */
+export function untilVisible(): Promise<void> {
+  if (!isHidden()) return Promise.resolve();
+  return new Promise(resolve => {
+    const onVisibility = () => {
+      if (isHidden()) return;
+      document.removeEventListener('visibilitychange', onVisibility);
+      resolve();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+  });
+}
 
 /**
  * Calls `fn` every `ms` while `enabled`, as a setTimeout chain: the next tick

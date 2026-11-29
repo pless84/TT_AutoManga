@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { usePoll } from '../../hooks/usePoll';
 import { FiDownload, FiX } from 'react-icons/fi';
 import { fill, useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useShowcaseTips } from '../../i18n/tips/showcase';
 import { clampScale, exportPercent } from './collectionUtils';
 import { matureNames } from './rating';
 import type { Collection, CollectionExportJob } from './collectionUtils';
@@ -17,7 +17,7 @@ export function CollectionExportDialog({ collection, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const tip = useTips().showcase;
+  const tip = useShowcaseTips();
   const [format, setFormat] = useState<Format>('pdf');
   // starts at the saved Export Quality; can be changed for this one export
   const defaultScale = useExportScale();
