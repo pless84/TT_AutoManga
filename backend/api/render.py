@@ -11,11 +11,11 @@ from typing import List
 from ..render import render_page
 from ..render.export_service import export_pages_to_bytes
 from .export_options import ExportOptionsMixin
-from ..render.resolve import make_resolver
+from ..render.resolve import cached_resolver
 from ..storage.asset_store import asset_store
 
 router = APIRouter(prefix="/api/render", tags=["render"])
-_resolver = make_resolver(asset_store)
+_resolver = cached_resolver(asset_store)
 
 
 class RenderPageRequest(BaseModel):

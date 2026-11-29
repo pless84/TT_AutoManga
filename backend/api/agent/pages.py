@@ -47,6 +47,43 @@ def build_page_endpoint(project_id: str, req: BuildPageRequest):
     return {"page": page, "warnings": warnings, "saved": saved}
 
 
+class ReplacePagesRequest(BaseModel):
+    add: List[BuildPageRequest] = []   # built and appended in this order
+    remove: List[str] = []             # page ids; ids not in the project are ignored
+
+
+@router.post("/projects/{project_id}/pages/replace")
+@locked_project
+def replace_pages(project_id: str, req: ReplacePagesRequest):
+    """Add and remove pages in one save: POST .../pages for every entry of
+    ``add`` and DELETE .../pages/<id> for every id in ``remove``, as one
+    write instead of one per page. All or nothing: a page that fails to
+    build is a 400 and nothing is saved. Returns the new pages with their
+    warnings, how many were removed, and every page id in the new order."""
+    if len(req.add) > 5000 or len(req.remove) > 5000:
+        raise HTTPException(status_code=400, detail="at most 5000 pages to add and 5000 to remove")
+    project = load_or_404(project_id)
+    built = []
+    for i, entry in enumerate(req.add):
+        try:
+            page, warnings = build_page(entry.model_dump(exclude={"dry_run"}), project)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=f"add[{i}]: {e}")
+        built.append({"page": page, "warnings": warnings})
+    drop = set(req.remove)
+    pages = project.setdefault("composerPages", [])
+    kept = [p for p in pages if p.get("id") not in drop]
+    removed = len(pages) - len(kept)
+    kept.extend(b["page"] for b in built)
+    for j, q in enumerate(kept):   # keep order contiguous
+        q["order"] = j
+    project["composerPages"] = kept
+    if built or removed:
+        storage.save_project(project)
+    return {"added": built, "removed": removed,
+            "page_ids": [p.get("id") for p in kept]}
+
+
 @router.get("/projects/{project_id}/pages/{page_id}")
 def get_page(project_id: str, page_id: str):
     project = load_or_404(project_id)

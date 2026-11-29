@@ -127,6 +127,26 @@ async def list_models():
     return {"models": models}
 
 
+class AssetLookupRequest(BaseModel):
+    ids: List[str]
+
+
+@router.post("/assets/lookup")
+def lookup_assets(req: AssetLookupRequest):
+    """GET /assets/<id> for many ids in one call: ``{assets: {id: {asset,
+    url, file_exists} | null}}``, null for an unknown id (at most 5000)."""
+    if len(req.ids) > 5000:
+        raise HTTPException(status_code=400, detail="at most 5000 ids")
+    store = assets()
+    out: Dict[str, Any] = {}
+    for asset_id in req.ids:
+        entry = store.get(asset_id) if isinstance(asset_id, str) else None
+        out[asset_id] = None if not entry else {
+            "asset": entry, "url": store.url_for(asset_id),
+            "file_exists": Path(entry.get("path", "")).is_file()}
+    return {"assets": out}
+
+
 @router.get("/assets/{asset_id}")
 async def get_asset(asset_id: str):
     """Generation-time metadata for one asset (prompt, seed, model, alpha

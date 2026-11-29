@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 from fastapi import HTTPException
 from PIL import Image
 
-from ...render.resolve import make_resolver
+from ...render.resolve import cached_resolver
 from ...storage import asset_store as _astore
 from ...storage.manager import storage
 
@@ -17,8 +17,9 @@ def assets():
 
 
 def resolve(url: str) -> Optional[Image.Image]:
-    """Image resolver for the renderer, over the current asset store."""
-    return make_resolver(assets())(url)
+    """Image resolver for the renderer, over the current asset store (files
+    decoded once and shared between requests)."""
+    return cached_resolver(assets())(url)
 
 
 def exports_dir() -> Path:

@@ -8,6 +8,7 @@ honouring them would let any request read (and export) arbitrary files.
 """
 import base64
 import io
+import threading
 from collections import OrderedDict
 from pathlib import Path
 from typing import Callable, Optional
@@ -59,6 +60,97 @@ def make_resolver(asset_store) -> Callable[[str], Optional[Image.Image]]:
         except Exception:
             return None
         return None
+    return resolve
+
+
+def ref_stamp(ref: str, asset_store):
+    """(path, mtime, size) of the file behind an asset / archive ref, or None
+    (data: URLs, unknown or missing files): what a cached decode or render
+    of that ref is keyed on, so a replaced or deleted file is never served
+    from a cache."""
+    path = ref_to_path(ref, asset_store)
+    if path is None:
+        return None
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return str(path), st.st_mtime_ns, st.st_size
+
+
+SHARED_PIXELS = 32_000_000   # decoded pixels kept between requests (~100-130 MB)
+
+
+class _DecodedCache:
+    """Decoded images shared by every request (previews, exports), most
+    recently used first, up to ``max_pixels``. Keyed on the file's stamp.
+    The renderer only reads the images (crop/convert/resize make new ones),
+    so threads can share one decoded image."""
+
+    def __init__(self, max_pixels: int):
+        self.max_pixels = max_pixels
+        self._cache: "OrderedDict[tuple, Image.Image]" = OrderedDict()
+        self._used = 0
+        self._lock = threading.Lock()
+
+    def get(self, key):
+        with self._lock:
+            img = self._cache.get(key)
+            if img is not None:
+                self._cache.move_to_end(key)
+            return img
+
+    def put(self, key, img: Image.Image) -> None:
+        px = img.width * img.height
+        if px > self.max_pixels:
+            return
+        with self._lock:
+            if key in self._cache:
+                return
+            self._cache[key] = img
+            self._used += px
+            while self._used > self.max_pixels:
+                _, old = self._cache.popitem(last=False)
+                self._used -= old.width * old.height
+
+    def clear(self) -> None:
+        with self._lock:
+            self._cache.clear()
+            self._used = 0
+
+
+decoded_cache = _DecodedCache(SHARED_PIXELS)
+
+
+def cached_resolver(asset_store) -> Callable[[str], Optional[Image.Image]]:
+    """make_resolver, with files decoded once and kept in ``decoded_cache``
+    (data: URLs are decoded per call: they have no file to key on)."""
+    base = make_resolver(asset_store)
+
+    def resolve(url: str) -> Optional[Image.Image]:
+        if not isinstance(url, str) or not url or url.startswith("data:"):
+            return base(url)
+        key = ref_stamp(url, asset_store)
+        if key is None:
+            return None
+        img = decoded_cache.get(key)
+        if img is not None:
+            return img
+        img = base(url)
+        if img is None:
+            return None
+        try:
+            img.load()
+        except Exception:
+            return None
+        if getattr(img, "n_frames", 1) > 1:
+            # PIL keeps an animated file open after load(): keep a copy of
+            # the first frame (what the renderer draws) and let it go
+            frame = img.copy()
+            img.close()
+            img = frame
+        decoded_cache.put(key, img)
+        return img
     return resolve
 
 
