@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 if str(BACKEND_ROOT.parent) not in sys.path:
@@ -41,7 +41,9 @@ def _quadrants(w, h):
 @pytest.mark.parametrize("case", [c for c in CASES if all(isinstance(v, int) for v in c["box"])],
                          ids=lambda c: c["name"])
 def test_draw_image_uses_the_rects(case):
-    """_draw_image pastes exactly source -> dest (before the frame clip and border)."""
+    """_draw_image pastes source -> dest (before the frame clip and border).
+    Within a few levels per channel, not byte for byte: the renderer may
+    box-reduce a big source before LANCZOS, which shifts edge pixels slightly."""
     (ew, eh), (iw, ih) = case["box"], case["image"]
     img = _quadrants(iw, ih)
     el = {"type": "page-image", "src": "x", "frameBorderWidth": 0, **case["element"]}
@@ -52,4 +54,6 @@ def test_draw_image_uses_the_rects(case):
     crop = img.crop((int(sx), int(sy), max(1, int(sx + sw)), max(1, int(sy + sh))))
     crop = crop.resize((max(1, int(round(dw))), max(1, int(round(dh)))), Image.LANCZOS)
     want.alpha_composite(crop, (int(round(dx)), int(round(dy))))
-    assert got.tobytes() == want.tobytes()
+    assert got.size == want.size
+    diff = ImageChops.difference(got, want)
+    assert max(hi for _lo, hi in diff.getextrema()) <= 8
