@@ -247,7 +247,8 @@ async def generate(payload: Dict[str, Any], *, prompt_blocks: bool = True,
     injected: List[Dict[str, Any]] = []
     ref_kwargs: Dict[str, Any] = {}
     if payload.get("inject_characters", True) and project:
-        from ..prompting import (apply_conditioning, blocks_for_panel, ipadapter_args,
+        from ..prompting import (apply_conditioning, blocks_for_panel, cast_composition,
+                                 ipadapter_args,
                                  location_block_for_panel, reference_for_panel,
                                  style_suffix)
         if prompt_blocks:
@@ -257,6 +258,20 @@ async def generate(payload: Dict[str, Any], *, prompt_blocks: bool = True,
                 injected.append({"kind": "style", "text": style})
         if panel:
             if prompt_blocks:
+                # who is in the picture (tag models): the people count up front,
+                # each character placed, negatives against a merged/extra person
+                blocks = blocks_for_panel(project, panel)
+                cast = {"head": "", "blocks": blocks, "negative": ""}
+                if tags:
+                    cast = cast_composition(blocks, payload.get("prompt") or "")
+                if cast["head"]:
+                    prompt = f"{cast['head']}{sep}{prompt}"
+                    injected.append({"kind": "cast", "text": cast["head"]})
+                if cast["negative"]:
+                    neg = (payload.get("negative_prompt") or "").strip().rstrip(",")
+                    payload = {**payload, "negative_prompt":
+                               f"{neg}, {cast['negative']}" if neg else cast["negative"]}
+                    injected.append({"kind": "cast-negative", "text": cast["negative"]})
                 location = location_block_for_panel(project, panel)
                 if location:
                     prompt = f"{prompt}{sep}{location}"
@@ -266,7 +281,7 @@ async def generate(payload: Dict[str, Any], *, prompt_blocks: bool = True,
                     extra = SHOT_TAGS[shot][0 if tags else 1]
                     prompt = f"{prompt}{sep}{extra}"
                     injected.append({"kind": "shot", "text": extra})
-                for block in blocks_for_panel(project, panel):
+                for block in cast["blocks"]:
                     prompt = f"{prompt}{sep}{block}"
                     injected.append({"kind": "character", "text": block})
             # the panel characters' trained LoRAs + trigger words, merged with the
