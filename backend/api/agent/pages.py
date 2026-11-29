@@ -60,8 +60,8 @@ def replace_pages(project_id: str, req: ReplacePagesRequest):
     write instead of one per page. All or nothing: a page that fails to
     build is a 400 and nothing is saved. Returns the new pages with their
     warnings, how many were removed, and every page id in the new order."""
-    if len(req.add) > 500 or len(req.remove) > 500:
-        raise HTTPException(status_code=400, detail="at most 500 pages to add and 500 to remove")
+    if len(req.add) > 5000 or len(req.remove) > 5000:
+        raise HTTPException(status_code=400, detail="at most 5000 pages to add and 5000 to remove")
     project = load_or_404(project_id)
     built = []
     for i, entry in enumerate(req.add):

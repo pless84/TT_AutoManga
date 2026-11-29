@@ -75,11 +75,22 @@ class _PreviewCache:
 preview_cache = _PreviewCache(PREVIEW_CACHE_BYTES)
 
 
+def _fonts_stamp() -> list:
+    """Names, mtimes and sizes of the lettering fonts in data/fonts: a font
+    added or replaced changes how the text renders, so it is a new key."""
+    from ...render import fonts
+    try:
+        return sorted((p.name, p.stat().st_mtime_ns, p.stat().st_size)
+                      for p in fonts._USER_FONT_DIR.iterdir() if p.is_file())
+    except OSError:
+        return []
+
+
 def _preview_key(page: Dict[str, Any], scale: float, fmt: str, quality: int) -> str:
     stamps = sorted({json.dumps(ref_stamp(el.get(k), assets()))
                      for el in page.get("elements", []) if isinstance(el, dict)
                      for k in ("src", "originalSrc") if isinstance(el.get(k), str)})
-    blob = json.dumps([page, scale, fmt, quality, stamps], sort_keys=True,
+    blob = json.dumps([page, scale, fmt, quality, stamps, _fonts_stamp()], sort_keys=True,
                       separators=(",", ":"), default=str)
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()
 
@@ -91,9 +102,10 @@ async def page_preview(request: Request, project_id: str, page_id: str,
     """One page rendered server-side. ``format=jpeg`` (``quality`` 1-100,
     default 90) is ~100x faster to encode and ~4x smaller than PNG: use it
     to show pages; PNG (fast compression) keeps every pixel for agents.
-    ``v`` (any value, e.g. the project's updatedAt) makes the response
-    cacheable for good: a new value is a new URL. Without it the browser
-    revalidates with the ETag."""
+    ``v`` (any value, e.g. the project's updatedAt) lets the browser keep
+    the response for a day without asking (a page edit is a new ``v``; a
+    new font is not, hence not longer). Without it the browser revalidates
+    with the ETag."""
     fmt = format.lower()
     if fmt == "jpg":
         fmt = "jpeg"
@@ -106,7 +118,7 @@ async def page_preview(request: Request, project_id: str, page_id: str,
     key = await asyncio.to_thread(_preview_key, page, scale, fmt, quality)
     etag = f'"{key}"'
     headers = {"ETag": etag,
-               "Cache-Control": "private, max-age=31536000, immutable" if v
+               "Cache-Control": "private, max-age=86400" if v
                else "private, no-cache"}
     if etag in request.headers.get("if-none-match", ""):
         return Response(status_code=304, headers=headers)

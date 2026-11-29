@@ -364,8 +364,8 @@ curl -s "$BASE/api/agent/projects/$PID/pages/<PAGE_ID>/preview.png?scale=2" -o p
 #    PNG by default (fast zlib level, every pixel). format=jpeg (&quality=1-100,
 #    default 90) encodes ~100x faster at a quarter of the bytes: what the UI
 #    shows. Renders are cached in memory (keyed on the page JSON, options and
-#    the image files' stamps) and carry an ETag (304 on If-None-Match); with
-#    &v=<anything, e.g. updatedAt> the response is cacheable for good. Decoded
+#    the stamps of its image files and data/fonts) and carry an ETag (304 on If-None-Match); with
+#    &v=<anything, e.g. updatedAt> the browser keeps it for a day. Decoded
 #    images are shared between requests, so a re-render costs ~0.2 s.
 
 # 8. Register locally-processed images as assets (e.g. your own matting/crop

@@ -143,6 +143,12 @@ def cached_resolver(asset_store) -> Callable[[str], Optional[Image.Image]]:
             img.load()
         except Exception:
             return None
+        if getattr(img, "n_frames", 1) > 1:
+            # PIL keeps an animated file open after load(): keep a copy of
+            # the first frame (what the renderer draws) and let it go
+            frame = img.copy()
+            img.close()
+            img = frame
         decoded_cache.put(key, img)
         return img
     return resolve

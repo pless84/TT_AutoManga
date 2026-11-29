@@ -82,7 +82,7 @@ def test_preview_etag_cache_headers_and_bytes_cache(env, monkeypatch):
                     params={"scale": 1, "format": "jpeg"}, headers={"If-None-Match": etag})
     assert not_mod.status_code == 304 and len(calls) == 1
     versioned = _preview(c, pid, pg, scale=1, format="jpeg", v="2026")
-    assert "immutable" in versioned.headers["cache-control"]
+    assert versioned.headers["cache-control"] == "private, max-age=86400"
 
     # an edit is a new key: rendered again, new ETag
     page = c.get(f"/api/agent/projects/{pid}/pages/{pg}").json()["page"]
@@ -90,6 +90,14 @@ def test_preview_etag_cache_headers_and_bytes_cache(env, monkeypatch):
     c.patch(f"/api/agent/projects/{pid}/pages/{pg}/elements/{el['id']}", json={"rotation": 5})
     edited = _preview(c, pid, pg, scale=1, format="jpeg")
     assert edited.headers["etag"] != etag and len(calls) == 2
+
+    # a change in data/fonts (a new or replaced lettering font) is a new key too
+    from backend.render import fonts
+    monkeypatch.setattr(fonts, "_USER_FONT_DIR", tmp_fonts := (store.root.parent / "fonts"))
+    tmp_fonts.mkdir()
+    before = _preview(c, pid, pg, scale=1, format="jpeg").headers["etag"]
+    (tmp_fonts / "notes.txt").write_text("any change in data/fonts")
+    assert _preview(c, pid, pg, scale=1, format="jpeg").headers["etag"] != before
 
 
 def test_shared_decode_follows_file_changes(env):
