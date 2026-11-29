@@ -48,3 +48,49 @@ def test_block_of_only_solo_is_skipped(prompting):
 def test_project_blocks_are_cleaned_too(prompting):
     project = {"settings": {"characters": [{"name": "Jack", "prompt_block": "1boy, solo, red scarf"}]}}
     assert prompting.blocks_for_panel(project, {"characters": ["Jack", "Hellen"]})[0] == "1boy, red scarf"
+
+
+# --- who is in the picture (cast_composition) --------------------------------
+
+def test_two_people_get_count_up_front_and_places(prompting):
+    blocks = prompting.blocks_for_panel({}, {"characters": ["Hellen", "Jack"]})
+    cast = prompting.cast_composition(blocks)
+    assert cast["head"] == "1boy, 1girl, two people, both visible, side by side"
+    # each block placed, without its own count tag (stated once, up front)
+    assert cast["blocks"] == ["on the left blonde ponytail", "on the right mature man, black glasses"]
+    for tag in ("solo", "crowd", "2girls", "2boys", "3girls"):
+        assert tag in cast["negative"]
+    assert "1girl, woman" not in cast["negative"]
+
+
+def test_same_gender_pair_and_trio(prompting):
+    p = prompting
+    two = p.cast_composition(["1girl, red hair", "1girl, blue hair"])
+    assert two["head"].startswith("2girls, two people")
+    assert "1boy, man, male, beard" in two["negative"] and "2girls" not in two["negative"]
+    three = p.cast_composition(["1girl, a", "1boy, b", "1boy, c"])
+    assert three["head"] == "2boys, 1girl, 3 people, all visible, side by side"
+    assert [b.split(" b")[0].split(" a")[0].split(" c")[0] for b in three["blocks"]] == [
+        "on the left", "in the middle", "on the right"]
+
+
+def test_solo_panel_only_gets_negatives(prompting):
+    cast = prompting.cast_composition(["1boy, solo, mature man"])
+    assert cast["head"] == "" and cast["blocks"] == ["1boy, solo, mature man"]
+    assert "two people" in cast["negative"] and "1girl, woman, female" in cast["negative"]
+
+
+def test_prompt_with_its_own_count_is_left_alone(prompting):
+    # a converted comic panel already says "1boy, 1girl, two people ..."
+    cast = prompting.cast_composition(["1girl, red hair", "1boy, beard"], "1boy, 1girl, two people, cafe")
+    assert cast["head"] == "" and cast["blocks"] == ["1girl, red hair", "1boy, beard"]
+    assert "solo" in cast["negative"]
+
+
+def test_unknown_gender_still_says_two_people(prompting):
+    cast = prompting.cast_composition(["red hair", "1boy, beard"])
+    assert cast["head"] == "two people, both visible, side by side"
+    assert "2girls" not in cast["negative"] and "solo" in cast["negative"]
+    assert prompting.cast_composition([])["head"] == ""
+    # a name listed twice is one person
+    assert prompting.cast_composition(["1boy, x", "1boy, x"])["head"] == ""

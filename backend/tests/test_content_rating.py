@@ -365,7 +365,9 @@ def test_mature_batch_refuses_up_front_and_rates_each_job(env):
         {"panel_id": "unknown", "prompt": "b", "apply_to_panel": False}]})
     assert r.status_code == 202
     snap = _wait_job(env, r.json()["job_id"])
-    by_prompt = {k["prompt"].split(",")[0]: k for k in env.calls}
+    # the panel's own prompt: a two-person panel's starts with the people count
+    by_prompt = {next(w for w in (p.strip() for p in k["prompt"].split(",")) if w in ("a", "b")): k
+                 for k in env.calls}
     assert _mature(by_prompt["a"]) and _sfw(by_prompt["b"])
     assert "forced SFW" in snap["items"][1]["result"]["notice"]
 

@@ -147,6 +147,24 @@ def test_agent_generate_multi_character_and_merge(client):
     assert "sfnova" in captured["prompt"] and "sfmara" in captured["prompt"]
 
 
+def test_agent_generate_two_people_prompt_and_negative(client):
+    """What SwarmUI receives for a two-person panel: the count first, the
+    scene, each character placed, and negatives against one merged person."""
+    c, captured = client
+    pid, panels = _project(c)
+    r = c.post("/api/agent/generate", json={
+        "project_id": pid, "panel_id": panels[1], "prompt": "two friends at a cafe",
+        "negative_prompt": "lowres"})
+    assert r.status_code == 200, r.text
+    prompt = captured["prompt"]
+    assert prompt.startswith("2girls, two people, both visible, side by side, two friends at a cafe")
+    assert "on the left blue hair" in prompt and "on the right red hair" in prompt
+    neg = captured.get("negative_prompt") or captured.get("negativeprompt") or ""
+    assert neg.startswith("lowres, solo, crowd") and "1boy, man, male, beard" in neg
+    kinds = [i["kind"] for i in r.json()["injected"]]
+    assert "cast" in kinds and "cast-negative" in kinds
+
+
 def test_agent_generate_respects_existing_tag_and_opt_out(client):
     c, captured = client
     pid, panels = _project(c)

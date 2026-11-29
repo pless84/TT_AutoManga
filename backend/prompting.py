@@ -20,6 +20,7 @@ A missing or 0 refWeight is off — the reference is an explicit opt-in.
 """
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -85,6 +86,93 @@ def blocks_for_panel(project: Dict[str, Any], panel: Dict[str, Any]) -> List[str
             if block:
                 out.append(block)
     return out
+
+
+# a character block's own people count ("1girl", "1boy", "1other"); a panel
+# with several people states the count once, up front, instead
+_COUNT_TAG = re.compile(r"^\s*(\d+)(girl|boy|other)s?\s*$", re.I)
+_ANY_COUNT = re.compile(r"\b\d+(?:girl|boy|other)s?\b", re.I)
+_POSITIONS = {2: ["on the left", "on the right"],
+              3: ["on the left", "in the middle", "on the right"]}
+
+
+def _gender(block: str) -> Optional[str]:
+    for part in block.split(","):
+        m = _COUNT_TAG.match(part)
+        if m:
+            return m.group(2).lower()
+    return None
+
+
+def _without_count(block: str) -> str:
+    return ", ".join(p.strip() for p in block.split(",")
+                     if p.strip() and not _COUNT_TAG.match(p))
+
+
+def cast_composition(blocks: List[str], prompt: str = "") -> Dict[str, Any]:
+    """How a tag-format panel prompt states who is in the picture (the recipe
+    the Comics repo's comic.js uses on the same SDXL models). Without it a
+    panel listing two characters gets two "1girl ..."/"1boy ..." blocks at
+    the end of the prompt and the model paints ONE person mixing both looks.
+
+    Returns ``{"head": tags to put first, "blocks": the character blocks to
+    append, "negative": tags for the negative prompt}``:
+
+    - several characters: the count ("1boy, 1girl") and "two people, both
+      visible, side by side" up front; each block placed "on the left" /
+      "on the right" without its own count tag; negatives against a solo
+      picture, a crowd and the wrong gender mix;
+    - one character: negatives against a second person and the other gender.
+
+    A prompt that already states a count (e.g. a converted comic panel's)
+    keeps its own: then only the negatives are added."""
+    blocks = list(dict.fromkeys(b for b in blocks if b))   # a name listed twice is one person
+    if not blocks:
+        return {"head": "", "blocks": [], "negative": ""}
+    genders = [_gender(b) for b in blocks]
+    boys = genders.count("boy")
+    girls = genders.count("girl")
+    neg: List[str] = []
+    if len(blocks) == 1:
+        neg.append("two people, second person, couple, multiple girls, multiple boys, "
+                   "background people")
+        if genders[0] == "boy":
+            neg.append("1girl, woman, female")
+        elif genders[0] == "girl":
+            neg.append("1boy, man, male, beard")
+        return {"head": "", "blocks": list(blocks), "negative": ", ".join(neg)}
+
+    n = len(blocks)
+    neg.append("solo, crowd, extra people, background people")
+    if n < 3:
+        neg.append("3girls, 3boys")
+    known = boys + girls == n
+    if known:
+        if not girls:
+            neg.append("1girl, woman, female")
+        elif girls == 1:
+            neg.append("2girls, multiple girls")
+        if not boys:
+            neg.append("1boy, man, male, beard")
+        elif boys == 1:
+            neg.append("2boys, multiple boys")
+    if _ANY_COUNT.search(prompt or ""):
+        return {"head": "", "blocks": list(blocks), "negative": ", ".join(neg)}
+    count = []
+    if known:
+        if boys:
+            count.append("1boy" if boys == 1 else f"{boys}boys")
+        if girls:
+            count.append("1girl" if girls == 1 else f"{girls}girls")
+    both = ("two people, both visible, side by side" if n == 2
+            else f"{n} people, all visible, side by side")
+    where = _POSITIONS.get(n, [])
+    placed = []
+    for i, block in enumerate(blocks):
+        text = _without_count(block)
+        placed.append(f"{where[i]} {text}" if i < len(where) else text)
+    return {"head": ", ".join(count + [both]), "blocks": placed,
+            "negative": ", ".join(neg)}
 
 
 def style_suffix(project: Dict[str, Any]) -> str:
