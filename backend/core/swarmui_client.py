@@ -56,6 +56,17 @@ def check_override_address(address: str) -> str:
     return base
 
 
+class _Pooled:
+    """A pooled httpx client: its event loop, how many requests use it now,
+    and whether it has left the pool (then it is closed when they finish)."""
+    __slots__ = ("loop", "client", "factory", "users", "retired")
+
+    def __init__(self, loop, client, factory):
+        self.loop, self.client, self.factory = loop, client, factory
+        self.users = 0
+        self.retired = False
+
+
 class SwarmUIClient:
     """SwarmUI HTTP client.
 
@@ -67,38 +78,48 @@ class SwarmUIClient:
 
     def __init__(self):
         self._sessions: Dict[str, str] = OrderedDict()
-        # base URL -> (event loop, AsyncClient): one keep-alive pool per
-        # SwarmUI server instead of a new client (TCP connect) per call.
-        # Timeouts are per request, so the pool is shared by all of them.
-        self._http_clients: "OrderedDict[str, tuple]" = OrderedDict()
+        # base URL -> _Pooled: one keep-alive pool per SwarmUI server
+        # instead of a new client (TCP connect) per call. Timeouts are per
+        # request, so the pool is shared by all of them.
+        self._http_clients: "OrderedDict[str, _Pooled]" = OrderedDict()
 
     @asynccontextmanager
     async def _http(self, base: str):
         """The shared httpx client for ``base`` (not closed on exit). A
         client belongs to the event loop it was made on; a new loop (tests
-        running asyncio.run per case) gets a new one."""
+        running asyncio.run per case) gets a new one. A client dropped from
+        the pool (evicted, replaced) is closed only once no request is
+        using it, so a long generation on it is never cut off."""
         loop = asyncio.get_running_loop()
         factory = httpx.AsyncClient        # looked up per call: tests patch it
-        hit = self._http_clients.get(base)
-        if hit is not None and hit[0] is loop and hit[2] is factory \
-                and not getattr(hit[1], "is_closed", False):
-            self._http_clients.move_to_end(base)
-            yield hit[1]
-            return
-        client = factory(follow_redirects=True, timeout=30.0)
-        self._http_clients[base] = (loop, client, factory)
+        entry = self._http_clients.get(base)
+        if entry is None or entry.loop is not loop or entry.factory is not factory \
+                or getattr(entry.client, "is_closed", False):
+            if entry is not None:
+                await self._retire(entry, loop)
+            entry = _Pooled(loop, factory(follow_redirects=True, timeout=30.0), factory)
+            self._http_clients[base] = entry
+            keep = self.address
+            while len(self._http_clients) > MAX_HTTP_CLIENTS:
+                old = next((b for b in self._http_clients if b not in (keep, base)), None)
+                if old is None:
+                    break
+                await self._retire(self._http_clients.pop(old), loop)
         self._http_clients.move_to_end(base)
-        if hit is not None and hit[0] is loop:
-            await self._close(hit[1])
-        keep = self.address
-        while len(self._http_clients) > MAX_HTTP_CLIENTS:
-            old = next((b for b in self._http_clients if b not in (keep, base)), None)
-            if old is None:
-                break
-            old_loop, old_client, _ = self._http_clients.pop(old)
-            if old_loop is loop:
-                await self._close(old_client)
-        yield client
+        entry.users += 1
+        try:
+            yield entry.client
+        finally:
+            entry.users -= 1
+            if entry.retired and entry.users == 0:
+                await self._close(entry.client)
+
+    async def _retire(self, entry: "_Pooled", loop) -> None:
+        """Out of the pool: closed now if idle, else by its last user. A
+        client of another (finished) loop can't be closed from this one."""
+        entry.retired = True
+        if entry.users == 0 and entry.loop is loop:
+            await self._close(entry.client)
 
     @staticmethod
     async def _close(client) -> None:
@@ -117,9 +138,8 @@ class SwarmUIClient:
         except RuntimeError:
             loop = None
         clients, self._http_clients = self._http_clients, OrderedDict()
-        for owner, client, _ in clients.values():
-            if owner is loop:
-                await self._close(client)
+        for entry in clients.values():
+            await self._retire(entry, loop)
 
     def _remember(self, base: str, session_id: str) -> None:
         """Store a session: the configured address always, plus at most

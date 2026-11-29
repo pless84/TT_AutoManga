@@ -24,6 +24,9 @@ def project_summary(project: Dict[str, Any]) -> Dict[str, Any]:
     hundred bytes instead of the full project (panels, pages, settings)."""
     settings = project.get("settings") or {}
     rating = str(settings.get("contentRating") or "").lower()
+    # the Comics converter (automanga.js findProject/setRating) reads these
+    # two from settings: keep that shape for it, nothing else of settings
+    own = {k: settings[k] for k in ("comicScript", "contentRating") if settings.get(k)}
     return {
         "id": project.get("id"),
         "name": project.get("name", ""),
@@ -31,10 +34,11 @@ def project_summary(project: Dict[str, Any]) -> Dict[str, Any]:
         "updatedAt": project.get("updatedAt"),
         # "" = the project sets none (the global default applies)
         "contentRating": rating if rating in ("sfw", "mature") else "",
-        "comicScript": project.get("comicScript"),
+        "comicScript": settings.get("comicScript") or None,
         "pageCount": len(project.get("composerPages") or []),
         "panelCount": len(project.get("panels") or []),
         "cover": project_cover_src(project),
+        "settings": own,
     }
 
 

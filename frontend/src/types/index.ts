@@ -42,6 +42,8 @@ export interface ProjectSummary {
   panelCount: number;
   /** first image of the first page, if any */
   cover?: string | null;
+  /** only settings.comicScript / settings.contentRating, when set (the Comics converter reads them) */
+  settings?: { comicScript?: string; contentRating?: string };
 }
 
 /** Content rating: "sfw" (default) or "mature" (adult fictional characters only;
