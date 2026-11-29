@@ -39,7 +39,11 @@ export function StoryStep({ state, update, project, refresh, run, busy, goTo, w,
     const id = await ensureProject();
     await api.post('/api/agent/storyboard', {
       json: { project_id: id, text: state.storyText + castNote(state.cast, library), detail_level: state.detailLevel, replace: true },
-    }).catch((e: Error) => { throw new Error(`${e.message} — ${w.story.llmHint}`); });
+    }).catch((e: Error) => {
+      // the endpoint/key hint only helps when the model could not be reached;
+      // a reply it could not read already says what to do
+      throw new Error(/invalid JSON/.test(e.message) ? e.message : `${e.message} — ${w.story.llmHint}`);
+    });
     await refresh(id);
     goTo('panels');
   });

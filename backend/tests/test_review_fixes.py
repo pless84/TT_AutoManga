@@ -336,7 +336,7 @@ def llm_spy(monkeypatch):
     monkeypatch.setattr(config.settings.api, "api_key", "sk-STORED-1234")
     sent = {}
 
-    async def fake_chat(self, messages, temperature=None, system_prompt=None):
+    async def fake_chat(self, messages, temperature=None, system_prompt=None, **kw):
         sent["endpoint"], sent["api_key"] = self.endpoint, self.api_key
         return {"choices": [{"message": {"content": '[{"id":"panel_1","scene":"s"}]'}}]}
 

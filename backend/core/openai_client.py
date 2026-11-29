@@ -1,9 +1,152 @@
-import httpx
+import json
 import logging
-from typing import Optional, Dict, Any
+import re
+from typing import Any, Dict, List, Optional
+
+import httpx
+
 from ..core.config import settings, is_masked_api_key
 
 logger = logging.getLogger(__name__)
+
+
+class LLMHTTPError(Exception):
+    """The endpoint answered with a non-200 status."""
+
+    def __init__(self, status: int, text: str):
+        super().__init__(f"API Error {status}: {text}")
+        self.status = status
+
+
+class StoryboardJSONError(ValueError):
+    """The model's storyboard reply could not be read as JSON panels."""
+
+
+# Structured output: LM Studio (MLX and llama.cpp) and OpenAI constrain the
+# reply to this schema, so quotes from the story can't break the JSON.
+STORYBOARD_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "panels": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "scene": {"type": "string"},
+                    "characters": {"type": "array", "items": {"type": "string"}},
+                    "dialogue": {"type": "string"},
+                },
+                "required": ["scene", "characters", "dialogue"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["panels"],
+    "additionalProperties": False,
+}
+STORYBOARD_FORMAT = {"type": "json_schema",
+                     "json_schema": {"name": "storyboard", "strict": True,
+                                     "schema": STORYBOARD_SCHEMA}}
+
+_THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
+
+
+def _repair_json(text: str) -> str:
+    """Fix what small models get wrong in JSON: a double quote inside a
+    string that is not escaped (copied dialogue: "Jack: "Wait!""), raw
+    newlines or tabs inside strings, and trailing commas. A quote closes the
+    string only when what follows could follow a JSON string."""
+    out = []
+    i, n = 0, len(text)
+    in_str = False
+
+    def next_nonspace(j: int) -> int:
+        while j < n and text[j] in " \t\r\n":
+            j += 1
+        return j
+
+    while i < n:
+        c = text[i]
+        if in_str:
+            if c == "\\" and i + 1 < n:
+                out.append(text[i:i + 2])
+                i += 2
+                continue
+            if c == '"':
+                j = next_nonspace(i + 1)
+                closes = j >= n or text[j] in ":}]"
+                if not closes and text[j] == ",":
+                    k = next_nonspace(j + 1)
+                    closes = k >= n or text[k] in '"{[]}' or text[k].isdigit()
+                if closes:
+                    in_str = False
+                    out.append(c)
+                else:
+                    out.append('\\"')
+            elif c == "\n":
+                out.append("\\n")
+            elif c == "\t":
+                out.append("\\t")
+            elif c == "\r":
+                pass
+            else:
+                out.append(c)
+        else:
+            if c == '"':
+                in_str = True
+            elif c == ",":
+                j = next_nonspace(i + 1)
+                if j < n and text[j] in "}]":
+                    i += 1
+                    continue
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _normalise_panels(data: Any) -> List[Dict[str, Any]]:
+    if isinstance(data, dict):
+        data = data.get("panels", next((v for v in data.values() if isinstance(v, list)), None))
+    if not isinstance(data, list):
+        raise StoryboardJSONError("the reply has no list of panels")
+    panels = []
+    for item in data:
+        if not isinstance(item, dict) or not str(item.get("scene") or "").strip():
+            continue
+        p = dict(item)
+        chars = p.get("characters")
+        if isinstance(chars, str):
+            chars = [c.strip() for c in chars.split(",") if c.strip()]
+        p["characters"] = [str(c) for c in chars] if isinstance(chars, list) else []
+        p["dialogue"] = "" if p.get("dialogue") is None else str(p["dialogue"])
+        panels.append(p)
+    if not panels:
+        raise StoryboardJSONError("the reply has no panels with a scene")
+    return panels
+
+
+def parse_storyboard(content: str) -> List[Dict[str, Any]]:
+    """Panels from a storyboard reply: ``{"panels": [...]}`` or a bare array,
+    after any <think> block and code fence; repaired once if it is not
+    valid JSON. Raises StoryboardJSONError."""
+    text = _THINK.sub("", content or "")
+    text = re.sub(r"^.*?</think>", "", text, flags=re.S | re.I)   # unopened end tag
+    starts = [i for i in (text.find("{"), text.find("[")) if i >= 0]
+    if not starts:
+        raise StoryboardJSONError("the reply contains no JSON")
+    start = min(starts)
+    end = max(text.rfind("}"), text.rfind("]"))
+    if end <= start:
+        raise StoryboardJSONError("the reply contains no complete JSON")
+    blob = text[start:end + 1]
+    try:
+        data = json.loads(blob)
+    except json.JSONDecodeError as first:
+        try:
+            data = json.loads(_repair_json(blob))
+        except json.JSONDecodeError:
+            raise StoryboardJSONError(str(first)) from None
+    return _normalise_panels(data)
 
 
 def _norm_endpoint(url: str) -> str:
@@ -82,7 +225,9 @@ class OpenAIClient:
         elif own_key is not None:
             self.update_config(api_key=own_key)
 
-    async def chat_completion(self, messages: list, temperature: float = None, system_prompt: str = None) -> Dict[str, Any]:
+    async def chat_completion(self, messages: list, temperature: float = None,
+                              system_prompt: str = None,
+                              response_format: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         temp = temperature if temperature is not None else self.temperature
         
         headers = {"Content-Type": "application/json"}
@@ -106,6 +251,9 @@ class OpenAIClient:
         
         if self.model:
             payload["model"] = self.model
+
+        if response_format:
+            payload["response_format"] = response_format
         
         url = f"{self.endpoint}/chat/completions"
         logger.info(
@@ -140,11 +288,15 @@ class OpenAIClient:
                 response.status_code,
                 error_text,
             )
-            raise Exception(f"API Error {response.status_code}: {error_text}")
+            raise LLMHTTPError(response.status_code, error_text)
         
         return response.json()
 
     async def generate_storyboard(self, text: str, detail_level: int) -> Dict[str, Any]:
+        """{"panels": [...]} or {"panels": [], "error": "..."}. Asks for
+        structured output (falls back without it when the endpoint refuses
+        it), repairs near-JSON, and retries the model once with the parse
+        error before giving up."""
         detail_prompts = {
             1: "Provide a very abstract summary with only 1-2 key scenes.",
             2: "Provide a brief summary with 3-4 main scenes.",
@@ -152,35 +304,57 @@ class OpenAIClient:
             4: "Provide a detailed breakdown with 7-8 scenes including character interactions.",
             5: "Provide a highly detailed breakdown with 10+ scenes, including specific actions, emotions, and dialogues."
         }
-        
+
         prompt = f"""{detail_prompts.get(detail_level, detail_prompts[3])}
 
-Return ONLY a JSON array with this exact structure (no other text):
-[
-  {{"id": "panel_1", "scene": "scene description", "characters": ["char1", "char2"], "dialogue": "optional dialogue"}},
+Return ONLY a JSON object with this exact structure (no other text):
+{{"panels": [
+  {{"scene": "scene description", "characters": ["char1", "char2"], "dialogue": "optional dialogue"}},
   ...
-]
+]}}
+Inside strings, write a double quote as \\" (dialogue often contains quotes).
 
 Novel text:
 {text}
 """
-        
-        messages = [{"role": "user", "content": prompt}]
-        
+        messages: List[Dict[str, str]] = [{"role": "user", "content": prompt}]
+        fmt: Optional[Dict[str, Any]] = STORYBOARD_FORMAT
+
+        async def ask(msgs) -> str:
+            nonlocal fmt
+            try:
+                result = await self.chat_completion(
+                    msgs, system_prompt=self.storyboard_system_prompt, response_format=fmt)
+            except LLMHTTPError as e:
+                if fmt is None or e.status not in (400, 422):
+                    raise
+                logger.info("storyboard: endpoint refused response_format (%s); "
+                            "retrying without it", e.status)
+                fmt = None
+                result = await self.chat_completion(
+                    msgs, system_prompt=self.storyboard_system_prompt)
+            return result["choices"][0]["message"]["content"] or ""
+
         try:
-            result = await self.chat_completion(messages, system_prompt=self.storyboard_system_prompt)
-            
-            content = result["choices"][0]["message"]["content"]
-            import json
-            import re
-            
-            json_match = re.search(r'\[[\s\S]*\]', content)
-            if json_match:
-                panels = json.loads(json_match.group())
-            else:
-                panels = []
-            
-            return {"panels": panels}
+            content = await ask(messages)
+            try:
+                return {"panels": parse_storyboard(content)}
+            except StoryboardJSONError as e:
+                logger.warning("storyboard: unreadable reply (%s); asking again", e)
+                retry = messages + [
+                    {"role": "assistant", "content": content},
+                    {"role": "user", "content":
+                        f"Your reply was not valid JSON ({e}). Reply again with only the "
+                        'JSON object {"panels": [...]}, escaping every double quote inside '
+                        'a string as \\".'}]
+                content = await ask(retry)
+                try:
+                    return {"panels": parse_storyboard(content)}
+                except StoryboardJSONError as e2:
+                    return {"panels": [], "error":
+                            f"the model ({self.model or 'default'}) returned invalid JSON "
+                            f"twice ({e2}). Try again, or pick a stronger model in "
+                            "Settings → API"}
         except Exception as e:
             return {"panels": [], "error": str(e)}
 
