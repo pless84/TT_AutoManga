@@ -42,7 +42,7 @@ class UploadRequest(BaseModel):
     panel_id: str
 
 
-IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
+IMMUTABLE = {"Cache-Control": "private, max-age=31536000, immutable"}  # behind the login gate: never in shared caches
 
 
 @router.get("/file/{asset_id}")

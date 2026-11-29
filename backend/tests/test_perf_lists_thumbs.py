@@ -127,6 +127,7 @@ def test_archive_thumb_and_cache(client, tmp_path, monkeypatch):
     serve = f"/api/archive/images/{iid}/serve"
     full = client.get(serve)
     assert full.status_code == 200 and "immutable" in full.headers["cache-control"]
+    assert full.headers["cache-control"].startswith("private")
     t = client.get(serve + "?w=512")
     assert t.headers["content-type"] == "image/webp"
     assert Image.open(io.BytesIO(t.content)).size == (512, 768)

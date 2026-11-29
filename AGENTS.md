@@ -235,8 +235,8 @@ UI endpoints agents may meet (`backend/api/project.py`, `assets.py`):
   `/api/archive/images/{id}/serve?w=…` serve a WebP thumbnail (made once
   into `data/assets/thumbs/`, never upscaled, alpha kept; other widths 400).
   Use the full URL (no `w`) for anything you render or export.
-- Caching: asset/archive images and the hashed `/assets/*` bundle files are
-  `immutable`; `index.html` is `no-cache`. JSON/JS/CSS/HTML over 1 KB is
+- Caching: asset/archive images (`private`, they sit behind the login gate)
+  and the hashed `/assets/*` bundle files (`public`) are `immutable`; `index.html` is `no-cache`. JSON/JS/CSS/HTML over 1 KB is
   gzipped when the client asks; images, PDF and ZIP never are.
 
 Machine-readable schema of the endpoints: `GET http://127.0.0.1:5180/api/openapi.json`

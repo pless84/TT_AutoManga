@@ -24,7 +24,7 @@ ARCHIVE_DIR = DATA_DIR / "archive"
 ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
 METADATA_FILE = ARCHIVE_DIR / "metadata.json"
 ARCHIVE_ROOT = ARCHIVE_DIR.resolve()
-_IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
+_IMMUTABLE = {"Cache-Control": "private, max-age=31536000, immutable"}  # behind the login gate: never in shared caches
 
 
 def _thumbs_dir() -> Path:
