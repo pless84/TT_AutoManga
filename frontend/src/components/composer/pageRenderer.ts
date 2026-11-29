@@ -19,7 +19,7 @@ export function renderPageToImage(page: ComposerPage): Promise<string> {
       .filter(e => e.visible)
       .sort((a, b) => a.zIndex - b.zIndex);
 
-    const imgEls = sortedEls.filter(e => e.type === 'image');
+    const imgEls = sortedEls.filter(e => e.type === 'image' || e.type === 'page-image');
 
     const drawAll = (loadedImages: Record<string, HTMLImageElement>) => {
       sortedEls.forEach(el => {
@@ -28,7 +28,7 @@ export function renderPageToImage(page: ComposerPage): Promise<string> {
         const ew = (el.width / 100) * w;
         const eh = (el.height / 100) * h;
 
-        if (el.type === 'image') {
+        if (el.type === 'image' || el.type === 'page-image') {
           drawImageEl(ctx, el as ImageElement, loadedImages, x, y, ew, eh);
         } else if (el.type === 'text') {
           drawTextEl(ctx, el as TextElement, x, y, ew, eh);
@@ -81,10 +81,12 @@ function drawImageEl(
   ctx.rect(x, y, ew, eh);
   ctx.clip();
 
-  // object-fit: cover, or the cropArea. This legacy fallback draws into the whole frame: it
-  // ignores imageScale/imageOffsetX/Y (the `dest` rect), unlike the server renderer and Canvas.
-  const [sx, sy, sw, sh] = imageRects(el, ew, eh, img.naturalWidth, img.naturalHeight).source;
-  ctx.drawImage(img, sx, sy, sw, sh, x, y, ew, eh);
+  // object-fit cover or the cropArea, placed with imageScale/imageOffsetX/Y: the same rects
+  // as the server renderer (shared fixture image_crop_cases.json)
+  const { source, dest } = imageRects(el, ew, eh, img.naturalWidth, img.naturalHeight);
+  const [sx, sy, sw, sh] = source;
+  const [dx, dy, dw, dh] = dest;
+  ctx.drawImage(img, sx, sy, sw, sh, x + dx, y + dy, dw, dh);
   ctx.restore();
 }
 

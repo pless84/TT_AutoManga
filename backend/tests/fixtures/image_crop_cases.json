@@ -140,6 +140,20 @@
         "source": [47.961259, 0.0, 736.077482, 1216],
         "dest": [15.75, 0.0, 450, 743.4]
       }
+    },
+    {
+      "name": "partial cropArea: missing fields default to x/y 0, width/height 1",
+      "box": [300, 450],
+      "image": [1000, 800],
+      "element": {
+        "cropArea": {
+          "x": 0.25
+        }
+      },
+      "expect": {
+        "source": [250.0, 0.0, 1000, 800],
+        "dest": [0.0, 0.0, 300, 450]
+      }
     }
   ]
 }
