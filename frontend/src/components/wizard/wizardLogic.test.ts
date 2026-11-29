@@ -127,3 +127,17 @@ describe('isComicsConversion', () => {
     expect(isComicsConversion(null)).toBe(false);
   });
 });
+
+describe('style presets and models', () => {
+  it('labels a model without its folder and extension', async () => {
+    const { modelLabel } = await import('./wizardLogic');
+    expect(modelLabel('Stylized/waiIllustriousSDXL_v170.safetensors')).toBe('waiIllustriousSDXL_v170');
+    expect(modelLabel('plain')).toBe('plain');
+  });
+  it('the cinematic preset brings its tag model', async () => {
+    const { STYLE_PRESETS, guessPromptFormat } = await import('./wizardLogic');
+    const p = STYLE_PRESETS.find(x => x.id === 'cinematic')!;
+    expect(p.model).toMatch(/waiIllustrious/);
+    expect(guessPromptFormat(p.model!)).toBe('danbooru');
+  });
+});

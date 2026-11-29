@@ -56,3 +56,13 @@ describe('draw', () => {
     expect(useStylePreviews.getState().pending).toEqual({});
   });
 });
+
+describe('characterPrompt', () => {
+  it('draws one character alone, from their look, in the style', async () => {
+    const { characterPrompt } = await import('./stylePreviews');
+    expect(characterPrompt('danbooru', '1girl, red hair, ', 'anime coloring'))
+      .toBe('1girl, red hair, solo, upper body, looking at viewer, simple background, anime coloring');
+    expect(characterPrompt('prose', 'A tall woman with red hair', ''))
+      .toBe('A tall woman with red hair. A single character, upper body, looking at the viewer, plain background, a single illustration.');
+  });
+});

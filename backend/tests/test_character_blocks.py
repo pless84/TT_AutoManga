@@ -94,3 +94,40 @@ def test_unknown_gender_still_says_two_people(prompting):
     assert prompting.cast_composition([])["head"] == ""
     # a name listed twice is one person
     assert prompting.cast_composition(["1boy, x", "1boy, x"])["head"] == ""
+
+
+# --- the project's own model (settings.model) ---------------------------------
+
+def test_project_model_is_used_when_the_request_names_none(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+    from fastapi.testclient import TestClient
+    from backend.storage import asset_store as astore_mod
+    from backend.storage import manager as mgr
+    import backend.api.agent as agent_mod
+    from backend.tests._fixtures import solid_png
+
+    (tmp_path / "projects").mkdir()
+    monkeypatch.setattr(mgr, "PROJECTS_DIR", tmp_path / "projects")
+    monkeypatch.setattr(astore_mod, "asset_store",
+                        astore_mod.AssetStore(tmp_path / "assets", tmp_path / "assets" / "index.json"))
+    seen = []
+
+    async def fake(**kw):
+        seen.append(kw.get("model"))
+        return {"success": True, "image": solid_png((1, 2, 3)), "path": "mock"}
+
+    monkeypatch.setattr(agent_mod.swarm_client, "generate_image", AsyncMock(side_effect=fake))
+    from backend.main import app
+    c = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+    pid = c.post("/api/agent/projects", json={"name": "m"}).json()["project"]["id"]
+    body = {"project_id": pid, "prompt": "x", "apply_to_panel": False}
+
+    assert c.put(f"/api/agent/projects/{pid}/settings", json={"model": " Stylized/wai.safetensors "}).json()[
+        "settings"]["model"] == "Stylized/wai.safetensors"
+    c.post("/api/agent/generate", json=body)
+    c.post("/api/agent/generate", json={**body, "model": "Other/explicit"})   # the request wins
+    assert c.put(f"/api/agent/projects/{pid}/settings", json={"model": ""}).json()["settings"].get("model") is None
+    c.post("/api/agent/generate", json=body)
+    assert seen[0] == "Stylized/wai.safetensors" and seen[1] == "Other/explicit"
+    assert seen[2] != "Stylized/wai.safetensors"
+    assert c.put(f"/api/agent/projects/{pid}/settings", json={"model": "bad\nname"}).status_code == 400

@@ -44,6 +44,9 @@ const zh: typeof en = {
     tags: '适用于理解短关键词的 SDXL 类模型（Illustrious、NoobAI）',
     prose: '适用于能读懂完整句子的模型（Qwen Image、Flux）',
     appearance: '这个角色的外貌，会加入其出场的每一格。写清发型、眼睛、服装能保持一致。',
+    renderChar: '按所选画风和模型，根据上面的外貌（或角色库外貌）单独画出 {name}，看看画风是否合适。不会加入漫画。',
+    model: '这种画风是针对该模型调校的，所以本漫画用它来画。其他地方仍使用你的默认模型。',
+    useDefaultModel: '改用设置中选择的模型来画本漫画',
     appearanceLibrary: '{name} 在你的角色库中：留空即使用其外貌、LoRA 和设定图。这里填写的内容只在本漫画中替换外貌。',
   },
   art: {

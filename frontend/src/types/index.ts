@@ -54,6 +54,8 @@ export interface ProjectSettings {
   detailLevel: number;
   // unset: the global default (Settings → Content rating)
   contentRating?: ContentRating;
+  // the SwarmUI model this project is drawn with; unset = Settings' model
+  model?: string;
 }
 
 export interface PromptPreset {

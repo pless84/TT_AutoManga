@@ -173,7 +173,7 @@ export const zh: TranslationKeys = {
     look: {
       style: '画风',
       stylePlaceholder: '或自己描述画风，例如“粗犷墨线，低饱和色彩”',
-      presets: { manga: '黑白日漫', western: '欧美漫画', webtoon: '条漫', watercolor: '水彩', ink: '水墨', noir: '黑色电影' },
+      presets: { manga: '黑白日漫', western: '欧美漫画', cinematic: '电影感动漫', webtoon: '条漫', watercolor: '水彩', ink: '水墨', noir: '黑色电影' },
       previewAll: '预览 {n} 种画风',
       previewAllDone: '所有画风都已预览',
       previewHint: '用你的图像模型以同一场景和种子绘制，方便比较。每张大约和绘制一格一样久。',
@@ -182,6 +182,11 @@ export const zh: TranslationKeys = {
       preview: '预览',
       redraw: '重画',
       previewing: '绘制中…',
+      model: '模型：{name}（来自画风）',
+      useDefaultModel: '使用我的默认模型',
+      renderChar: '用此画风渲染',
+      renderCharAgain: '重新渲染',
+      renderCharNoLook: '请先描述外貌',
       format: '提示词写法',
       suggested: '推荐用于当前模型',
       formats: {

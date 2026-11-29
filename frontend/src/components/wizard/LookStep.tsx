@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FiImage } from 'react-icons/fi';
+import { FiImage, FiUser } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
 import { useWizardTips } from '../../i18n/tips/wizard';
 import type { Tips } from '../../i18n/tips';
-import { STYLE_PRESETS, castFromPanels, guessPromptFormat, findInLibrary, libraryLook } from './wizardLogic';
-import { previewKey, previewPrompt, useStylePreviews, type PreviewState } from './stylePreviews';
+import { STYLE_PRESETS, castFromPanels, guessPromptFormat, findInLibrary, libraryLook, modelLabel } from './wizardLogic';
+import { characterPrompt, previewKey, previewPrompt, useStylePreviews, type PreviewState } from './stylePreviews';
 import { api } from '../../api/client';
 import { thumbUrl } from '../../api/thumbs';
 import { Nav, Tip, type StepProps, type W } from './wizardShared';
 
-function StyleCard({ label, style, selected, onSelect, selectTip, keyOf, previews, canDraw, onDraw, w, tip, compact }: {
-  label: string; style: string; selected: boolean; onSelect: () => void; selectTip: string;
-  keyOf: (s: string) => string; previews: PreviewState; canDraw: boolean;
-  onDraw: (s: string) => void; w: W; tip: Tips['wizard']; compact?: boolean;
+function StyleCard({ label, style, model, selected, onSelect, selectTip, keyOf, previews, canDraw, onDraw, w, tip, compact }: {
+  label: string; style: string; model: string; selected: boolean; onSelect: () => void; selectTip: string;
+  keyOf: (s: string, m: string) => string; previews: PreviewState; canDraw: boolean;
+  onDraw: (s: string, m: string) => void; w: W; tip: Tips['wizard']; compact?: boolean;
 }) {
-  const key = keyOf(style);
+  const key = keyOf(style, model);
   const url = previews.images[key];
   const pending = !!previews.pending[key];
   const error = previews.errors[key];
@@ -29,7 +29,7 @@ function StyleCard({ label, style, selected, onSelect, selectTip, keyOf, preview
         </span>
         <span className="wizard-style-label">{label}</span>
       </button>
-      <button type="button" className="btn btn-ghost wizard-style-draw" onClick={() => onDraw(style)}
+      <button type="button" className="btn btn-ghost wizard-style-draw" onClick={() => onDraw(style, model)}
         disabled={!canDraw || pending} data-tip={error ? `${tip.look.previewFailed} ${error}` : url ? tip.look.redraw : tip.look.preview}>
         {pending ? w.look.previewing : url ? w.look.redraw : w.look.preview}
         {error && !pending ? ' ⚠' : ''}
@@ -47,7 +47,10 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
     for (const c of project?.settings?.characters || []) out[c.name] = c.prompt_block;
     return out;
   });
-  const guessed = guessPromptFormat(swarmModel || '');
+  // the project's own model (a preset may bring one); '' = Settings' model
+  const [model, setModel] = useState<string>((project?.settings?.model as string | undefined) || '');
+  const activeModel = model || swarmModel;
+  const guessed = guessPromptFormat(activeModel || '');
 
   // art-style previews, drawn with the user's model (see stylePreviews.ts)
   const [swarm, setSwarm] = useState<'checking' | 'ok' | 'down'>('checking');
@@ -57,17 +60,38 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
       .catch(() => setSwarm('down'));
   }, []);
   const previews = useStylePreviews();
-  const keyOf = (s: string) => previewKey(swarmModel, state.promptFormat, s);
-  const drawStyles = (styles: string[]) => previews.draw(
-    styles.map(s => ({ key: keyOf(s), prompt: previewPrompt(state.promptFormat, s) })),
+  const keyOf = (s: string, m: string) => previewKey(m, state.promptFormat, s);
+  // each preset is previewed with its own model, the custom style with this comic's
+  const presetModel = (p: { model?: string }) => p.model || swarmModel;
+  const drawStyles = (styles: { style: string; model: string }[]) => previews.draw(
+    styles.map(({ style: s, model: m }) => ({
+      key: keyOf(s, m), prompt: previewPrompt(state.promptFormat, s), model: m || undefined })),
     { format: state.promptFormat, projectId: project?.id },
   );
-  const missing = STYLE_PRESETS.filter(p => !previews.images[keyOf(p.prompt)] && !previews.pending[keyOf(p.prompt)]);
-  const previewAll = () => { void drawStyles(missing.map(p => p.prompt)); };
+  const missing = STYLE_PRESETS.filter(p => !previews.images[keyOf(p.prompt, presetModel(p))]
+    && !previews.pending[keyOf(p.prompt, presetModel(p))]);
+  const previewAll = () => { void drawStyles(missing.map(p => ({ style: p.prompt, model: presetModel(p) }))); };
+  const canDraw = swarm === 'ok' && !busy;
   const previewProps = {
-    keyOf, previews, canDraw: swarm === 'ok' && !busy,
-    onDraw: (s: string) => { void drawStyles([s]); },
+    keyOf, previews, canDraw,
+    onDraw: (s: string, m: string) => { void drawStyles([{ style: s, model: m }]); },
     w, tip,
+  };
+  const pickPreset = (p: (typeof STYLE_PRESETS)[number]) => {
+    setStyle(p.prompt);
+    setModel(p.model || '');
+    if (p.model) update({ promptFormat: guessPromptFormat(p.model) });
+  };
+
+  // one character alone in the chosen style and model ("Render in this style")
+  const lookOf = (n: string) => {
+    const lib = findInLibrary(n, library);
+    return (blocks[n] || '').trim() || (lib ? libraryLook(lib) : '');
+  };
+  const charKey = (n: string) => `char|${keyOf(style, activeModel)}|${lookOf(n).toLowerCase()}`;
+  const renderChar = (n: string) => {
+    void previews.draw([{ key: charKey(n), prompt: characterPrompt(state.promptFormat, lookOf(n), style),
+      model: activeModel || undefined }], { format: state.promptFormat, projectId: project?.id });
   };
 
   const save = () => run('save', async () => {
@@ -78,7 +102,7 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
       ...cast.filter(n => (blocks[n] || '').trim()).map(n => ({ name: n, prompt_block: blocks[n].trim() })),
     ];
     await api.put(`/api/agent/projects/${encodeURIComponent(project.id)}/settings`, {
-      json: { style, characters: chars },
+      json: { style, characters: chars, model },
     });
     await refresh(state.projectId);
     goTo('art');
@@ -91,7 +115,7 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
         <div className="wizard-styles">
           {STYLE_PRESETS.map(p => (
             <StyleCard key={p.id} label={w.look.presets[p.id as keyof typeof w.look.presets]}
-              style={p.prompt} selected={style === p.prompt} onSelect={() => setStyle(p.prompt)}
+              style={p.prompt} model={presetModel(p)} selected={style === p.prompt} onSelect={() => pickPreset(p)}
               selectTip={tip.look.preset} {...previewProps} />
           ))}
         </div>
@@ -104,11 +128,19 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
             {swarm === 'down' ? w.look.previewOffline : swarm === 'ok' ? w.look.previewHint : ''}
           </span>
         </div>
+        {model && (
+          <div className="wizard-preview-bar">
+            <span className="text-sm text-secondary" data-tip={tip.look.model}>{fill(w.look.model, { name: modelLabel(model) })}</span>
+            <button type="button" className="btn btn-ghost" onClick={() => setModel('')} data-tip={tip.look.useDefaultModel}>
+              {w.look.useDefaultModel}
+            </button>
+          </div>
+        )}
         <div className="wizard-custom-style">
           <textarea className="input textarea" rows={2} value={style} placeholder={w.look.stylePlaceholder}
             onChange={e => setStyle(e.target.value)} data-tip={tip.look.style} />
           {style.trim() && !STYLE_PRESETS.some(p => p.prompt === style) && (
-            <StyleCard label={w.look.yourStyle} style={style} selected onSelect={() => {}}
+            <StyleCard label={w.look.yourStyle} style={style} model={activeModel} selected onSelect={() => {}}
               selectTip={tip.look.style} compact {...previewProps} />
           )}
         </div>
@@ -136,8 +168,28 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
             {cast.map(n => {
               const lib = findInLibrary(n, library);
               const look = lib ? libraryLook(lib) : '';
+              const ck = charKey(n);
+              const rendered = previews.images[ck];
+              const rendering = !!previews.pending[ck];
+              const failed = previews.errors[ck];
+              const hasLook = !!lookOf(n);
               return (
                 <div key={n} className="wizard-cast-row">
+                  <div className="wizard-char-render">
+                    {rendered
+                      ? <a href={rendered} target="_blank" rel="noreferrer" className="wizard-char-img">
+                          <img src={thumbUrl(rendered, 256)} alt={n} loading="lazy" decoding="async"
+                            onError={() => previews.forget(ck)} />
+                        </a>
+                      : <span className="wizard-char-img">{rendering ? <span className="loading-spinner" /> : <FiUser size={22} />}</span>}
+                    <button type="button" className="btn btn-ghost" onClick={() => renderChar(n)}
+                      disabled={!canDraw || rendering || !hasLook}
+                      data-tip={failed ? `${tip.look.previewFailed} ${failed}` : fill(tip.look.renderChar, { name: n })}>
+                      {rendering ? w.look.previewing : !hasLook ? w.look.renderCharNoLook
+                        : rendered ? w.look.renderCharAgain : w.look.renderChar}
+                      {failed && !rendering ? ' ⚠' : ''}
+                    </button>
+                  </div>
                   <label className="wizard-field">
                     <span className="badge">{lib?.image && <img src={thumbUrl(lib.image, 128)} alt="" loading="lazy" decoding="async" />}{n}</span>
                     <input className="input" value={blocks[n] || ''}

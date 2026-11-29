@@ -309,6 +309,9 @@ curl -s -X PUT $BASE/api/agent/settings -H 'Content-Type: application/json' \
 #    via its `location` field); `bible` is a free-text story bible (worldview,
 #    recap, established locations/props) — persisted with the project for
 #    cross-chapter continuity; read it back via GET .../projects/$PID.
+#    `model` (optional; "" clears it) is the SwarmUI model this project is
+#    drawn with whenever a generation request names none (the Wizard's
+#    "Cinematic anime" style sets Stylized/waiIllustriousSDXL_v170).
 curl -s -X PUT $BASE/api/agent/projects/$PID/settings -H 'Content-Type: application/json' \
   -d '{"style":"chinese ink painting style, muted colors",
        "characters":[{"name":"Yuki","prompt_block":"1girl, white hair, blue eyes, blue kimono"}],

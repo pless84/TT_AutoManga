@@ -22,6 +22,16 @@ export function previewPrompt(format: PromptFormat, style: string): string {
     : `1girl, solo, traveler, holding umbrella, paper umbrella, stone bridge, rain, river, full body${s ? `, ${s}` : ''}`;
 }
 
+/** One character alone, from their look, in a style: the Look step's
+ *  "Render in this style" button. */
+export function characterPrompt(format: PromptFormat, look: string, style: string): string {
+  const l = look.trim().replace(/[,\s]+$/, '');
+  const s = style.trim();
+  return format === 'prose'
+    ? `${l}. A single character, upper body, looking at the viewer, plain background, a single illustration.${s ? ` Style: ${s}.` : ''}`
+    : `${l}, solo, upper body, looking at viewer, simple background${s ? `, ${s}` : ''}`;
+}
+
 export function previewKey(model: string, format: PromptFormat, style: string): string {
   return `${model || '(default model)'}|${format}|${style.trim().toLowerCase()}`;
 }
@@ -36,7 +46,7 @@ export interface PreviewState {
   pending: Record<string, true>;
   errors: Record<string, string>;
   /** Draw these previews (keys already pending are skipped). */
-  draw: (jobs: { key: string; prompt: string }[], opts: { format: PromptFormat; projectId?: string | null }) => Promise<void>;
+  draw: (jobs: { key: string; prompt: string; model?: string }[], opts: { format: PromptFormat; projectId?: string | null }) => Promise<void>;
   /** Drop a cached picture (e.g. its file is gone). */
   forget: (key: string) => void;
 }
@@ -83,6 +93,7 @@ export const useStylePreviews = create<PreviewState>()(
               concurrency: 1,
               jobs: todo.map(j => ({
                 prompt: j.prompt, seed: PREVIEW_SEED, prompt_format: format,
+                ...(j.model ? { model: j.model } : {}),
                 apply_to_panel: false, inject_characters: false,
               })),
             },
