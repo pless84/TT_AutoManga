@@ -104,3 +104,5 @@ AutoManga.app
 *.tsbuildinfo
 *.local
 .history/
+# oh-my-claudecode session state (any folder)
+.omc/
