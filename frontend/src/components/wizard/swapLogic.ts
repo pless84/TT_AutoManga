@@ -10,7 +10,8 @@ const NOT_NAMES = new Set([
   'i', 'me', 'my', 'we', 'our', 'you', 'your', 'he', 'him', 'his', 'she', 'her', 'it', 'its', 'they',
   'them', 'their', 'this', 'that', 'these', 'those', 'there', 'here', 'what', 'who', 'why', 'how',
   'where', 'which', 'yes', 'no', 'not', 'oh', 'ok', 'okay', 'hey', 'well', 'now', 'just', 'all',
-  'one', 'two', 'three', 'some', 'every', 'each', 'once', 'later', 'meanwhile', 'suddenly', 'finally',
+  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'twenty', 'hundred', 'first', 'second', 'third', 'last', 'next', 'some', 'every', 'each', 'once', 'later', 'meanwhile', 'suddenly', 'finally',
   'chapter', 'part', 'page', 'panel', 'scene', 'episode', 'act', 'prologue', 'epilogue', 'end', 'note',
   'caption', 'narration', 'narrator', 'sfx', 'title', 'mr', 'mrs', 'ms', 'dr', 'sir', 'lady', 'lord',
   'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
@@ -23,6 +24,11 @@ const NOT_NAMES = new Set([
   'foreground', 'background', 'frame', 'camera', 'beat', 'silent', 'reaction', 'montage', 'flashback',
   'transition', 'continued', 'cont', 'fade', 'still', 'day', 'night', 'morning', 'evening', 'dawn', 'dusk',
   'am', 'pm', 'acts', 'pages', 'panels', 'scenes',
+  // header fields above a story: "Runtime: 8 pages", "Genre: drama"
+  'runtime', 'genre', 'tone', 'rating', 'setting', 'settings', 'logline', 'synopsis', 'summary', 'length',
+  'format', 'theme', 'themes', 'characters', 'cast', 'location', 'locations', 'time', 'date', 'author',
+  'writer', 'status', 'notes', 'style', 'mood', 'audience', 'accessible', 'accessibility', 'words',
+  'draft', 'version', 'language', 'pov', 'tags', 'warnings', 'content', 'premise', 'subtitle',
 ]);
 
 /** "Marcus's" → "Marcus", "He's" / "I've" → "He" / "I": the word without
@@ -32,11 +38,31 @@ const bare = (word: string) => word.replace(CLITIC, '');
 
 const SPEAKER = /^[\s>*_-]*([^\s:：*_"“”()[\]]{1,24})[*_]*\s*[:：]/;
 const WORD = /\p{Lu}[\p{Ll}\p{M}'’-]*\p{Ll}/gu;
+/** a word written in lowercase: "only", "sorry" */
+const LOWER_WORD = /(?<![\p{L}\p{M}'’-])\p{Ll}[\p{Ll}\p{M}'’-]*/gu;
+/** what may sit between a sentence's end and the next word: quotes (straight
+ *  or curly, opening or closing), brackets, emphasis marks, spaces */
+const OPENERS = /["“”'‘’«»()[\]*_\s]+$/;
+
+/** A heading ("# Part One", "## Page 10 — No Scoreboard") or a Title Case
+ *  line of at most 12 words without a sentence break ("The Space Between
+ *  Us — Complete Script"): its capitals say nothing about names. */
+function isHeading(line: string): boolean {
+  if (/^\s*#/.test(line)) return true;
+  const words = line.match(/\p{L}[\p{L}\p{M}'’-]*/gu) || [];
+  // short, and no sentence inside: prose full of names is not a title
+  if (words.length < 3 || words.length > 12 || /[.!?…]["”’)]*\s/.test(line)) return false;
+  const caps = words.filter(w => /^\p{Lu}/u.test(w)).length;
+  return caps / words.length >= 0.6;
+}
 
 /**
  * The people a story seems to be about, most frequent first: speakers of
  * "Name: line" / "Name：台词" lines, plus capitalised words that recur and
  * appear at least once mid-sentence (so "The" or "Later" don't count).
+ * A word the story also writes in lowercase ("only", "sorry") counts only
+ * when it is capitalised mid-sentence more than twice as often (so "Will"
+ * the person survives "I will").
  */
 export function storyNames(text: string, max = 12): string[] {
   const counts = new Map<string, { name: string; n: number; score: number }>();
@@ -50,19 +76,42 @@ export function storyNames(text: string, max = 12): string[] {
     counts.set(k, e);
   };
 
-  const midSentence = new Set<string>();
-  for (const line of text.split(/\r?\n/)) {
+  const midSentence = new Map<string, number>();
+  const speakers = new Set<string>();
+  const lower = new Map<string, number>();
+  for (const m of text.matchAll(LOWER_WORD)) {
+    const k = bare(m[0]);
+    lower.set(k, (lower.get(k) || 0) + 1);
+  }
+  // `code` spans (file names like `The_Space_Between_Us.cbz`) are not prose
+  for (const line of text.replace(/`[^`\n]*`/g, ' ').split(/\r?\n/)) {
     const sp = line.match(SPEAKER);
-    if (sp) add(sp[1], 3);
+    if (sp) {
+      add(sp[1], 3);
+      speakers.add(bare(sp[1]).toLowerCase());
+    }
+    const heading = isHeading(line);
     for (const m of line.matchAll(WORD)) {
-      const before = line.slice(0, m.index).replace(/["“'‘(*_\s]+$/, '');
-      if (before && !/[.!?…:：]$/.test(before)) midSentence.add(bare(m[0]).toLowerCase());
+      const before = line.slice(0, m.index).replace(OPENERS, '');
+      if (!heading && before && !/[.!?…:：—–-]$/.test(before)) {
+        const k = bare(m[0]).toLowerCase();
+        midSentence.set(k, (midSentence.get(k) || 0) + 1);
+      }
       if (!(sp && m.index! <= line.indexOf(sp[1]))) add(m[0], 1);
     }
   }
+  const nameLike = (k: string) => {
+    const mid = midSentence.get(k) || 0;
+    const low = lower.get(k) || 0;
+    return mid > 0 && (low === 0 || mid > 2 * low);
+  };
 
   return [...counts.values()]
-    .filter(e => e.score >= 3 || (e.n >= 2 && midSentence.has(e.name.toLowerCase())))
+    .filter(e => {
+      const k = e.name.toLowerCase();
+      if (speakers.has(k)) return e.score >= 3;
+      return e.n >= 2 && nameLike(k);
+    })
     .sort((a, b) => b.score - a.score)
     .slice(0, max)
     .map(e => e.name);

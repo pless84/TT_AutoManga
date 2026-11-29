@@ -27,6 +27,42 @@ Panel 4 (Wide): Frame Left, Marcus waves. Elena's bike is Right of his.`;
   it('keeps a one-character CJK speaker', () => {
     expect(storyNames('雪：快跑！\n雪：等等')).toEqual(['雪']);
   });
+  it('skips sentence starters after curly closing quotes', () => {
+    const story = `“Good.” See, Jack never listened. “Sorry,” Hellen said. “Only if you ask.”
+“Is it late?” Jack asked. “Good.” See the bridge? Hellen nodded at Jack.
+“Sorry.” Only Tiberius laughed. ‘Fine.’ Is that all, Tiberius? Hellen waved.`;
+    const names = storyNames(story);
+    expect(names).toEqual(expect.arrayContaining(['Jack', 'Hellen', 'Tiberius']));
+    for (const w of ['Good', 'See', 'Sorry', 'Only', 'Is']) expect(names).not.toContain(w);
+  });
+  it('skips words the story also uses in lowercase', () => {
+    const story = `The door was only half open. Jack was sorry, and the code was unknown.
+Then Jack saw the Unknown sign; Hellen read Only Staff and the Sorry note.
+Again Hellen saw an Unknown face, Only Staff, Sorry Folks, and Jack.`;
+    const names = storyNames(story);
+    expect(names).toEqual(expect.arrayContaining(['Jack', 'Hellen']));
+    for (const w of ['Unknown', 'Only', 'Sorry']) expect(names).not.toContain(w);
+  });
+  it('keeps a name that is also a word when it is mostly capitalised', () => {
+    const story = `Then Will ran. Anna called Will twice, and Will turned. I will wait, said Anna.`;
+    expect(storyNames(story)).toEqual(expect.arrayContaining(['Will', 'Anna']));
+  });
+  it('skips header fields like "Runtime:" and "Genre:"', () => {
+    const story = `Title: The Rain Bridge
+Runtime: 8 pages
+Genre: drama
+Accessible: yes
+Jack: Wait for me!
+Hellen: Never.`;
+    expect(storyNames(story)).toEqual(['Jack', 'Hellen']);
+  });
+  it('skips Title Case headings and number words', () => {
+    const story = `# The Space Between Us — Complete Script
+Part One · Five chapters, from \`The_Space_Between_Us.cbz\` and \`The_Space_Between_Us.pdf\`
+## Chapter Five: The Space Between Us
+Jack met Hellen. Later Jack waved at Hellen and Five friends cheered for Jack.`;
+    expect(storyNames(story)).toEqual(['Jack', 'Hellen']);
+  });
   it('ignores a capitalised word seen only once', () => {
     expect(storyNames('Once upon a time, Mira walked home.')).toEqual([]);
   });
