@@ -31,7 +31,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -57,7 +57,7 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024   # per image
 MAX_IMAGE_PIXELS = 40_000_000
 DEFAULT_STEPS = 1500
 DEFAULT_LORA_WEIGHT = 0.8
-POLL_INTERVAL = 2.0          # seconds between trainer polls (GETs in between reuse the last one)
+POLL_INTERVAL = 15.0         # seconds between trainer polls over ssh (GETs in between reuse the last one)
 SEED_BASE, SEED_STEP = 1000, 7919
 LOG_LINES = 400              # max log lines per response
 
@@ -681,8 +681,7 @@ def _poll(job_id: str) -> None:
             if data:
                 with open(JOB_LOG, "ab") as f:
                     f.write(data)
-            raw = JOB_LOG.read_bytes().decode("utf-8", errors="replace") if JOB_LOG.exists() else ""
-            step = tr.parse_progress(raw[-200_000:], job["steps"])
+            step = tr.parse_progress(_log_tail_bytes(200_000), job["steps"])
             if step is not None:
                 job["step"] = step
             if code is not None and not job.get("stopRequested"):
@@ -730,15 +729,65 @@ def _advance() -> Optional[Dict[str, Any]]:
         return job
 
 
+class _LogTail:
+    """The local log mirror as tr.log_lines sees it, extended incrementally:
+    a GET reads only the bytes appended since the last one (the mirror only
+    grows during a job; a new job deletes it, which starts over)."""
+
+    def __init__(self) -> None:
+        self.ident = None
+        self.scanned = 0                 # bytes up to the last newline, already split
+        self.lines: List[str] = []
+        self.partial = ""
+
+    def read(self, path: Path) -> Tuple[List[str], str]:
+        try:
+            st = path.stat()
+        except OSError:
+            self.__init__()
+            return [], ""
+        ident = (str(path), st.st_ino, st.st_dev)
+        if ident != self.ident or st.st_size < self.scanned:
+            self.__init__()
+            self.ident = ident
+        if st.st_size > self.scanned:
+            with open(path, "rb") as f:
+                f.seek(self.scanned)
+                new = f.read()
+            cut = new.rfind(b"\n") + 1           # complete lines end at the last newline
+            if cut:
+                done, _ = tr.log_lines(new[:cut].decode("utf-8", errors="replace"))
+                self.lines.extend(done)
+                self.scanned += cut
+            _, self.partial = tr.log_lines(new[cut:].decode("utf-8", errors="replace"))
+        return self.lines, self.partial
+
+
+_log_tail = _LogTail()
+_log_tail_lock = threading.Lock()
+
+
+def _log_tail_bytes(limit: int) -> str:
+    """The last ``limit`` bytes of the log mirror (for the progress bar)."""
+    try:
+        with open(JOB_LOG, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - limit))
+            return f.read().decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return ""
+
+
 def _snapshot(job: Dict[str, Any], since: int = 0) -> Dict[str, Any]:
-    raw = JOB_LOG.read_bytes().decode("utf-8", errors="replace") if JOB_LOG.exists() else ""
-    lines, partial = tr.log_lines(raw)
-    total = len(lines)
-    since = max(0, min(since, total))
-    if total - since > LOG_LINES:
-        since = total - LOG_LINES
+    with _log_tail_lock:
+        lines, partial = _log_tail.read(JOB_LOG)
+        total = len(lines)
+        since = max(0, min(since, total))
+        if total - since > LOG_LINES:
+            since = total - LOG_LINES
+        lines = lines[since:]
     view = {k: v for k, v in job.items() if k not in ("appearance",)}
-    view.update(lines=lines[since:], next=total, partial=partial,
+    view.update(lines=lines, next=total, partial=partial,
                 running=job["phase"] in _ACTIVE)
     return view
 

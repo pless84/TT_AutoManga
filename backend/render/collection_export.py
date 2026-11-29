@@ -26,6 +26,7 @@ from PIL import Image
 
 from . import render_page as _render_page
 from .export_service import ExportOptions, stamp_label, write_export
+from .resolve import memo_resolver
 from ..storage.collections import split_title
 
 logger = logging.getLogger(__name__)
@@ -229,6 +230,7 @@ def export_collection(collection: Dict[str, Any], episodes: List[Dict[str, Any]]
         raise ValueError("collection has no episodes with pages to export")
     opts = (opts or ExportOptions()).validate()
     total = page_total(episodes, cover, episode_title_pages)
+    resolve = memo_resolver(resolve)   # each picture decoded once per export
 
     def numbered():
         for i, (page, img, is_cover, s) in enumerate(_iter_output(

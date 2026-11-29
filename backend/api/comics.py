@@ -174,7 +174,7 @@ def list_scripts():
 
 
 @router.get("/scripts/{name}")
-async def get_script(name: str):
+def get_script(name: str):
     path = _script_path(name)
     if not path.exists():
         raise HTTPException(status_code=404, detail="script not found")
@@ -186,7 +186,7 @@ class SaveScriptRequest(BaseModel):
 
 
 @router.put("/scripts/{name}")
-async def save_script(name: str, req: SaveScriptRequest):
+def save_script(name: str, req: SaveScriptRequest):
     path = _script_path(name)
     running = _running_run()
     if running and running["script"] == name:
@@ -325,7 +325,7 @@ async def upload_scripts(files: List[UploadFile] = File(...), overwrite: bool = 
 
 
 @router.get("/scripts/{name}/pages")
-async def list_pages(name: str, uncut: bool = False):
+def list_pages(name: str, uncut: bool = False):
     """The page PNGs comic.js rendered last: the painted pages or the dry-run drafts, whichever is newer."""
     _script_path(name)
     out = _out_dir(name, uncut)
@@ -340,37 +340,51 @@ async def list_pages(name: str, uncut: bool = False):
                        "mtime": int((out / f).stat().st_mtime)} for f in pages]}
 
 
-def _png(name: str, file: str, pattern: "re.Pattern[str]", sub: str, what: str, uncut: bool = False) -> FileResponse:
+# The Comics tab asks for these with ?v=<mtime>: a versioned URL never changes
+# its bytes (a repaint gets a new mtime, so a new URL) and may be cached for
+# good; an unversioned one is revalidated every time.
+_IMMUTABLE = "public, max-age=31536000, immutable"
+_VERSION_RE = re.compile(r"[\w.-]{1,64}")
+
+
+def _image(path: Path, v: Optional[str]) -> FileResponse:
+    versioned = bool(v) and v not in ("undefined", "null") and _VERSION_RE.fullmatch(v)
+    return FileResponse(path, media_type="image/png",
+                        headers={"Cache-Control": _IMMUTABLE if versioned else "no-cache"})
+
+
+def _png(name: str, file: str, pattern: "re.Pattern[str]", sub: str, what: str, uncut: bool = False,
+         v: Optional[str] = None) -> FileResponse:
     _script_path(name)
     if not pattern.fullmatch(file):
         raise HTTPException(status_code=400, detail=f"not a {what} file")
     path = _out_dir(name, uncut) / sub / file
     if not path.exists():
         raise HTTPException(status_code=404, detail=f"{what} not painted")
-    return FileResponse(path, media_type="image/png")
+    return _image(path, v)
 
 
 @router.get("/scripts/{name}/file/{file}")
-async def page_file(name: str, file: str, uncut: bool = False):
+def page_file(name: str, file: str, uncut: bool = False, v: Optional[str] = None):
     _script_path(name)
     if not _PAGE_FILE_RE.fullmatch(file):
         raise HTTPException(status_code=400, detail="not a page file")
     path = _out_dir(name, uncut) / file
     if not path.exists():
         raise HTTPException(status_code=404, detail="page not rendered")
-    return FileResponse(path, media_type="image/png")
+    return _image(path, v)
 
 
 @router.get("/scripts/{name}/panel/{file}")
-async def panel_file(name: str, file: str, uncut: bool = False):
+def panel_file(name: str, file: str, uncut: bool = False, v: Optional[str] = None):
     """A painted panel (p01-02.png) or the one it replaced (p01-02.prev.png); ?uncut=1: the uncut edition's."""
-    return _png(name, file, _PANEL_FILE_RE, "panels", "panel", uncut)
+    return _png(name, file, _PANEL_FILE_RE, "panels", "panel", uncut, v)
 
 
 @router.get("/scripts/{name}/variant/{file}")
-async def variant_file(name: str, file: str, uncut: bool = False):
+def variant_file(name: str, file: str, uncut: bool = False, v: Optional[str] = None):
     """A seed variant painted with --variants (p01-02_seed4301.png)."""
-    return _png(name, file, _VARIANT_FILE_RE, "variants", "variant", uncut)
+    return _png(name, file, _VARIANT_FILE_RE, "variants", "variant", uncut, v)
 
 
 class PlanRequest(BaseModel):
@@ -586,7 +600,7 @@ def _snapshot(run: Dict[str, Any], since: int = 0) -> Dict[str, Any]:
     lines, total = idx.lines(since, include_partial=status != "running")
     summary = None
     try:
-        summary = _summary(_script_path(run["script"]))
+        summary = _cached_summary(_script_path(run["script"]))
     except Exception:
         pass
     uncut = bool(run.get("uncut"))
@@ -651,7 +665,7 @@ def _base_mode_args(req: StartRunRequest) -> List[str]:
 
 
 @router.post("/runs")
-async def start_run(req: StartRunRequest):
+def start_run(req: StartRunRequest):
     path = _script_path(req.script)
     if not path.exists():
         raise HTTPException(status_code=404, detail="script not found")
@@ -694,13 +708,13 @@ async def start_run(req: StartRunRequest):
 
 
 @router.get("/runs/current")
-async def current_run(since: int = 0):
+def current_run(since: int = 0):
     run = _load_run()
     return {"run": _snapshot(run, since) if run else None}
 
 
 @router.post("/runs/current/stop")
-async def stop_run():
+def stop_run():
     run = _running_run()
     if not run:
         raise HTTPException(status_code=409, detail="nothing is running")

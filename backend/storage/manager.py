@@ -161,15 +161,16 @@ class StorageManager:
                 return asset_store.url_for(entry["asset_id"])
             return v
 
-        for panel in project.get("panels", []):
-            if panel.get("image"):
-                panel["image"] = norm(panel["image"], "panel")
-        for page in project.get("composerPages", []):
-            for el in page.get("elements", []):
-                if el.get("src"):
-                    el["src"] = norm(el["src"], "composer")
-                if el.get("originalSrc"):
-                    el["originalSrc"] = norm(el["originalSrc"], "composer")
+        with asset_store.batch():   # one index.json write for all of them
+            for panel in project.get("panels", []):
+                if panel.get("image"):
+                    panel["image"] = norm(panel["image"], "panel")
+            for page in project.get("composerPages", []):
+                for el in page.get("elements", []):
+                    if el.get("src"):
+                        el["src"] = norm(el["src"], "composer")
+                    if el.get("originalSrc"):
+                        el["originalSrc"] = norm(el["originalSrc"], "composer")
 
     @staticmethod
     def save_project(project_data: Dict[str, Any],
