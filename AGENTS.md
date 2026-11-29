@@ -32,6 +32,9 @@ MCP alternative: `python -m backend.mcp_server` exposes the same API as 30
 typed MCP tools (any MCP client; `render_page_preview` returns image
 content). A portable workflow skill lives at `skills/manga-maker/SKILL.md`
 (agentskills.io format).
+Code: `/api/agent/*` lives in the `backend/api/agent/` package
+(`projects.py`, `generate.py`, `pages.py`, `output.py`, helpers in
+`_common.py`); image generation itself is `backend/services/generation.py`.
 
 ### Access (login gate)
 
@@ -184,8 +187,17 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
 
 ## 3. Data model (contract)
 
-Project JSON = `{ id, name, createdAt, updatedAt,
+Project JSON = `{ id, name, createdAt, updatedAt, version,
 panels: Panel[], composerPages: ComposerPage[], settings }`.
+
+- `version` is a save counter the server bumps on every write (do not set
+  it; it is overwritten).
+- Concurrent writers are safe: every load-modify-save of one project
+  (agent PATCH/PUT, batch generation applying a panel image, Composer
+  autosave, `/api/projects/save`) holds that project's lock, and those
+  handlers run in the threadpool, off the event loop. A storyboard LLM call
+  loads the project only after the LLM answers, so edits made meanwhile are
+  kept.
 
 - **Panel** (storyboard cell): `{ id, order?, scene, characters: string[],
   dialogue: string, shot?: "wide|medium|close-up|extreme-close-up|splash",
@@ -329,14 +341,35 @@ curl -s -X POST $BASE/api/assets/file -F file=@dragon_alpha.png -F kind=overlay
 # 9. Export the whole project
 curl -s -X POST $BASE/api/agent/export -H 'Content-Type: application/json' \
   -d "{\"project_id\":\"$PID\",\"format\":\"both\",\"scale\":2,\"page_numbers\":true}"
-# → {"pages_dir": "...", "pdf": {"path": "...", "url": "/api/export/download/..."},
+# → {"pages": N, "pdf": {"path": "...", "url": "/api/export/download/..."},
 #    "zip": {"path": "...", "url": "/api/export/download/..."}}
 #    page_numbers stamps bottom-center numbers on every page but the first.
 # (format "pdf" or "zip" returns only that key; download URLs are same-origin GETs)
-# Once downloaded, delete AutoManga's copy (the file, and its _pages/ folder
-# when no PDF/ZIP of that name is left):
+# Once downloaded, delete AutoManga's copy (the file; exports made before
+# 2026-11-28 also left a _pages/ folder, removed with the last file of its name):
 curl -s -X DELETE $BASE/api/export/download/manga_1a2b3c4d_20261117_120000.pdf
 ```
+
+**Export encoding** (every export: `/api/agent/export`, `/api/render/export`,
+collection export; MCP `export_project`/`export_collection` take
+`image_format`, `quality`, `dpi`):
+
+- `imageFormat`: `"jpeg"` (default) or `"png"`. PDF page images are JPEG at
+  `quality` (1-100, default 85), embedded as-is (DCTDecode). That is about a
+  tenth of the size of `"png"` (lossless Flate), with no visible difference
+  (46 dB luma PSNR on a real Comics page). An 87-page, 1650 px collection
+  went from 1.65 GB to roughly 160 MB.
+- `zipFormat`: `"png"` (default), `"webp"` (lossless, smaller) or `"jpeg"`.
+  ZIP entries are `page_001.<ext>`, stored, written straight into the ZIP
+  (no `_pages/` folder any more, no `pages_dir` in the response).
+- PDF pages are `pdfWidthIn` inches wide (default 6.625, US comic trim), the
+  height from the page's aspect ratio. They used to be 1 pt per page pixel
+  (a 1650 px page was 23 inches wide).
+- `dpi` (36-1200, optional): render every page at the scale that gives this
+  many pixels per inch at `pdfWidthIn`, whatever its pixel width (600 px and
+  1650 px pages come out the same size). Overrides `scale`.
+- Files are written as hidden `.<name>.part` and renamed when complete.
+  An invalid option is a 400.
 
 Exports are pruned on every new export: `data/exports/` keeps nothing older
 than 7 days and at most the 20 newest exports per project (grouped by the
@@ -506,6 +539,18 @@ reproducible outside the asset index.
 
 ## 6. Image generation notes
 
+- One generation path: `/api/agent/generate`, `/generate-batch` jobs and the
+  Assets tab's `/api/assets/swarmui/generate` all run
+  `backend/services/generation.py` `generate()` (conditioning, IP-Adapter,
+  content rating, the SwarmUI call, alpha fallback, PNG recipe chunks, the
+  asset store, binding to the panel). The Assets endpoint uses the global
+  settings and skips the style/location/shot/character prompt blocks (its
+  prompt already has them); it answers `{success, image, asset_id, path,
+  content_rating, notice?}`, `image` always an asset URL (also for an unknown
+  project, which is then not bound), and `{success: false, error,
+  content_rating}` with HTTP 200 when SwarmUI fails. A missing `panel_id` on
+  `/api/agent/generate` with `apply_to_panel` is refused (400) before
+  SwarmUI is called.
 - SwarmUI must be reachable at the configured address (`GET
   /api/assets/swarmui/test` to probe). Steps/sampler/LoRA come from global
   settings (`data/settings.json` → `swarmui`); model/loras may be overridden
@@ -588,7 +633,10 @@ before SwarmUI is called.
 - FastAPI standard errors: `{"detail": "..."}`. 404 unknown project/page/
   element/job/asset; 400 validation (bad template, coordinates outside 0-100,
   duplicate panel ids, empty scene, unsafe id); 502 upstream LLM/SwarmUI
-  failure.
+  failure. An unsafe project id is a 400 and a missing project a 404 on
+  every endpoint. Any other unexpected error is a 500 `{"detail":
+  "internal error"}`, never the exception text; the traceback is in the
+  server log (`backend.main`, "unhandled error on <method> <path>").
 - Panel ids are auto-filled as `panel_1..panel_n` when omitted; ids must be
   unique and `scene` non-empty.
 - Project/folder ids become directory names on disk, so they must match
