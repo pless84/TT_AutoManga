@@ -156,7 +156,7 @@ export const STYLE_PRESETS: { id: string; prompt: string; model?: string }[] = [
   // bokeh (tested against the Jade & Haile pages; arthemyComics stays flat
   // with these words, so the preset brings its model)
   { id: 'cinematic', model: 'Stylized/waiIllustriousSDXL_v170',
-    prompt: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres, semi-realistic, anime coloring, painterly, detailed hair strands, glowing skin, rim lighting, warm cinematic lighting, bokeh, depth of field, vibrant colors, highly detailed' },
+    prompt: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres, semi-realistic, anime coloring, painterly, detailed hair strands, rim lighting, warm cinematic lighting, bokeh, depth of field, vibrant colors, highly detailed' },
   { id: 'webtoon', prompt: 'webtoon style, soft cel shading, vibrant colors, clean lineart' },
   { id: 'watercolor', prompt: 'watercolor illustration, soft washes, paper texture, muted palette' },
   { id: 'ink', prompt: 'chinese ink painting style, ink (medium), muted colors, brush strokes' },
