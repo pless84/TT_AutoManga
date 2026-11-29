@@ -269,6 +269,9 @@ class ProjectSettingsUpdate(BaseModel):
     # "sfw" | "mature" (adult fictional characters only); "" = unset (the
     # global settings.content.defaultRating applies)
     contentRating: Optional[str] = None
+    # the SwarmUI model this project's pictures are painted with when a
+    # request names none ("" = the global settings' model)
+    model: Optional[str] = None
     bible: Optional[str] = None   # free-text story bible: worldview, recap,
                                   # established locations/props — for the
                                   # agent's own continuity across chapters
@@ -286,6 +289,14 @@ def put_project_settings(project_id: str, req: ProjectSettingsUpdate):
         cfg["style"] = req.style.strip()
     if req.bible is not None:
         cfg["bible"] = req.bible.strip()
+    if req.model is not None:
+        model = req.model.strip()
+        if len(model) > 300 or any(ord(ch) < 32 for ch in model):
+            raise HTTPException(status_code=400, detail="invalid model name")
+        if model:
+            cfg["model"] = model
+        else:
+            cfg.pop("model", None)
     if req.contentRating is not None:
         rating = req.contentRating.strip().lower()
         if rating not in ("", "sfw", "mature"):

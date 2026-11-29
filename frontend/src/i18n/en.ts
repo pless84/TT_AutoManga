@@ -172,7 +172,7 @@ export const en = {
     look: {
       style: 'Art style',
       stylePlaceholder: 'Or describe your own style, e.g. "gritty ink, muted colors"',
-      presets: { manga: 'Manga B&W', western: 'Western comic', webtoon: 'Webtoon', watercolor: 'Watercolor', ink: 'Chinese ink', noir: 'Noir' },
+      presets: { manga: 'Manga B&W', western: 'Western comic', cinematic: 'Cinematic anime', webtoon: 'Webtoon', watercolor: 'Watercolor', ink: 'Chinese ink', noir: 'Noir' },
       previewAll: 'Preview {n} styles',
       previewAllDone: 'All styles previewed',
       previewHint: 'Drawn with your image model from the same scene and seed, so you can compare. Each takes about as long as one panel.',
@@ -181,6 +181,11 @@ export const en = {
       preview: 'Preview',
       redraw: 'Redraw',
       previewing: 'Drawing…',
+      model: 'Model: {name} (from the art style)',
+      useDefaultModel: 'Use my default model',
+      renderChar: 'Render in this style',
+      renderCharAgain: 'Render again',
+      renderCharNoLook: 'Describe the look first',
       format: 'How prompts are written',
       suggested: 'suggested for your model',
       formats: {

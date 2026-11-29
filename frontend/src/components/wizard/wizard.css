@@ -191,7 +191,13 @@
 .wizard-panel .is-missing { border-color: var(--warning); }
 
 .wizard-cast { display: grid; gap: var(--space-md); }
-.wizard-cast-row { display: flex; flex-direction: column; gap: 4px; }
+.wizard-cast-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 12px; row-gap: 4px; align-items: start; }
+.wizard-cast-row > :not(.wizard-char-render) { grid-column: 2; }
+.wizard-char-render { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.wizard-char-render .btn { font-size: 12px; padding: 4px 6px; white-space: normal; line-height: 1.2; }
+.wizard-char-img { display: flex; align-items: center; justify-content: center; aspect-ratio: 2 / 3;
+  border-radius: 8px; overflow: hidden; background: var(--bg-tertiary, rgba(127,127,127,.12)); color: var(--text-muted, #888); }
+.wizard-char-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .wizard-cast .badge img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; margin-right: 6px; }
 .wizard-note { margin-left: 2px; }
 .wizard-person { display: inline-flex; align-items: center; gap: 6px; }

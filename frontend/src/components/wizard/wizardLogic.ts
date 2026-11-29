@@ -147,10 +147,16 @@ export function movePanel<T>(list: T[], from: number, to: number): T[] {
   return next;
 }
 
-/** Style presets offered on the Look step. */
-export const STYLE_PRESETS: { id: string; prompt: string }[] = [
+/** Style presets offered on the Look step. A preset with a ``model`` sets the
+ *  project's model too (settings.model): its words were tuned on that model. */
+export const STYLE_PRESETS: { id: string; prompt: string; model?: string }[] = [
   { id: 'manga', prompt: 'monochrome manga, screentone, clean ink lineart, high contrast' },
   { id: 'western', prompt: 'western comic book style, bold ink outlines, flat colors, halftone shading' },
+  // painterly semi-realistic anime: fine glowing hair strands, warm rim light,
+  // bokeh (tested against the Jade & Haile pages; arthemyComics stays flat
+  // with these words, so the preset brings its model)
+  { id: 'cinematic', model: 'Stylized/waiIllustriousSDXL_v170',
+    prompt: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres, semi-realistic, anime coloring, painterly, detailed hair strands, glowing skin, rim lighting, warm cinematic lighting, bokeh, depth of field, vibrant colors, highly detailed' },
   { id: 'webtoon', prompt: 'webtoon style, soft cel shading, vibrant colors, clean lineart' },
   { id: 'watercolor', prompt: 'watercolor illustration, soft washes, paper texture, muted palette' },
   { id: 'ink', prompt: 'chinese ink painting style, ink (medium), muted colors, brush strokes' },
@@ -189,6 +195,11 @@ export function findInLibrary(name: string, library: LibraryCharacter[]): Librar
 }
 
 /** The prompt text generation injects for a library character. */
+/** A SwarmUI model name without its folder and extension, for labels. */
+export function modelLabel(model: string): string {
+  return (model.split('/').pop() || model).replace(/\.(safetensors|ckpt|gguf)$/i, '');
+}
+
 export function libraryLook(c: LibraryCharacter): string {
   return (c.appearance || c.description || '').trim();
 }

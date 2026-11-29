@@ -46,6 +46,9 @@ const en = {
     tags: 'Pick this for SDXL-style models (Illustrious, NoobAI) that understand short keywords',
     prose: 'Pick this for models that read full sentences (Qwen Image, Flux)',
     appearance: 'How this character looks, added to every panel they are in. Hair, eyes, clothes keep them consistent.',
+    renderChar: 'Draw {name} alone in the chosen art style and model, from the look above (or the library look), to check the style suits them. Nothing is added to the comic.',
+    model: 'This art style was tuned on that model, so this comic is drawn with it. Your default model stays as it is for everything else.',
+    useDefaultModel: 'Draw this comic with the model chosen in Settings instead',
     appearanceLibrary: '{name} is in your character library: leave this empty to use its look, LoRA and sheet. Text here replaces the look in this comic only.',
   },
   art: {

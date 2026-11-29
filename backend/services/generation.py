@@ -241,6 +241,10 @@ async def generate(payload: Dict[str, Any], *, prompt_blocks: bool = True,
             if strict_project:
                 raise
     panel = _find_panel(project, panel_id)
+    # the project's own model (settings.model, e.g. from a Wizard style preset)
+    # when the request names none; else the global one
+    if not payload.get("model") and project:
+        model = ((project.get("settings") or {}).get("model") or "").strip() or model
 
     # automatic injection: project style suffix + character blocks + LoRAs
     # (+ a solo panel's character sheet as an IP-Adapter reference)
