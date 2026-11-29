@@ -221,7 +221,8 @@ UI endpoints agents may meet (`backend/api/project.py`, `assets.py`):
 
 - `GET /api/projects/` lists **summaries**, newest first: `{id, name,
   createdAt, updatedAt, contentRating ("sfw"|"mature"|"" = unset), comicScript,
-  pageCount, panelCount, cover}` (`cover` = first image of the first page, the
+  pageCount, panelCount, cover, settings}` (`settings` holds only
+  `comicScript`/`contentRating` when set, for the Comics converter; `cover` = first image of the first page, the
   same value the legacy `GET /api/projects/covers` map gives). The full
   project is `GET /api/projects/load/{id}` (or `/api/agent/projects/{id}`).
 - `PUT /api/projects/{id}/composer-pages` takes either `{pages, base}` (every

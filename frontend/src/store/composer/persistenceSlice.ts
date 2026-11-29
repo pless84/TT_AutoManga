@@ -8,6 +8,10 @@ import type { ComposerPage } from '../../types';
 let loadGeneration = 0;
 /** Bumped per loadProject call so only the latest response is applied. */
 let loadSeq = 0;
+/** The loaded project had no stored pages: the page list began as a
+    client-only blank placeholder the server has never seen, so a partial
+    save naming it would be a 409. Full saves until one has succeeded. */
+let serverMissingPages = false;
 /** Saves run one after another (each needs the previous one's base). */
 let saveChain: Promise<ComposerSaveResult> = Promise.resolve('skipped');
 
@@ -42,6 +46,7 @@ export const createPersistenceSlice: StateCreator<ComposerStore, [], [], Persist
     const loaded = project.composerPages ?? [];
     const pages = loaded.length > 0 ? loaded : [makePage('blank', 0)];
     loadGeneration++;
+    serverMissingPages = loaded.length === 0;
     set({
       pages,
       currentPageId: pages[0]?.id || null,
@@ -72,6 +77,8 @@ export const createPersistenceSlice: StateCreator<ComposerStore, [], [], Persist
 
   setProjectMeta: ({ projectId, projectName, pagesBase, savedPages = null }) => {
     if (projectId !== get().projectId) loadGeneration++;
+    // savedPages were just stored by the server (null already means a full save)
+    serverMissingPages = false;
     set({ projectId, projectName, pagesBase, _savedPages: savedPages, saveConflict: false });
   },
 
@@ -85,7 +92,7 @@ export const createPersistenceSlice: StateCreator<ComposerStore, [], [], Persist
         // an error status is an answer here (409 = changed elsewhere); only a network failure throws
         const res = await api.put<{ success?: boolean; base?: unknown } | null>(
           `/api/projects/${encodeURIComponent(projectId)}/composer-pages`,
-          { json: composerSaveBody(pages, _savedPages, pagesBase, force) },
+          { json: composerSaveBody(pages, _savedPages, pagesBase, force || serverMissingPages) },
         ).then(data => ({ status: 200, data }), (e: unknown) => {
           if (e instanceof ApiError) return { status: e.status, data: null };
           throw e;
@@ -98,6 +105,7 @@ export const createPersistenceSlice: StateCreator<ComposerStore, [], [], Persist
         }
         const data = res.data;
         if (!data?.success) return 'error';
+        serverMissingPages = false;
         set({
           pagesBase: typeof data.base === 'string' ? data.base : get().pagesBase,
           _savedPages: pages,
