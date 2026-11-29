@@ -50,13 +50,25 @@ def test_project_list_is_summaries(client):
     rows = client.get("/api/projects/").json()["projects"]
     row = next(p for p in rows if p["id"] == pid)
     assert set(row) == {"id", "name", "createdAt", "updatedAt", "contentRating",
-                        "comicScript", "pageCount", "panelCount", "cover"}
+                        "comicScript", "pageCount", "panelCount", "cover", "settings"}
     assert row["name"] == "Sum" and row["pageCount"] == 2 and row["panelCount"] == 2
     assert row["contentRating"] == "mature" and row["cover"] == url
     assert row["comicScript"] is None
+    assert row["settings"] == {"contentRating": "mature"}
     assert "x" * 100 not in json.dumps(rows)        # no panels in the list
     # the old covers route keeps working
     assert client.get("/api/projects/covers").json()["covers"][pid] == url
+
+
+def test_project_list_carries_comic_script_mark(client):
+    """automanga.js findProject reads settings.comicScript from this list."""
+    pid = client.post("/api/agent/projects", json={"name": "C"}).json()["project"]["id"]
+    r = client.post("/api/projects/save", json={"id": pid, "name": "C",
+                                                "settings": {"comicScript": "rooftop", "style": "x" * 500}})
+    assert r.status_code == 200
+    row = next(p for p in client.get("/api/projects/").json()["projects"] if p["id"] == pid)
+    assert row["comicScript"] == "rooftop"
+    assert row["settings"] == {"comicScript": "rooftop"}     # not the whole settings
 
 
 def test_project_list_rating_unset_is_empty(client):
@@ -325,3 +337,34 @@ def test_swarmui_client_reuses_one_http_client(monkeypatch):
     assert len(made) == 2
     assert timeouts == [10.0, 30.0, 10.0]              # per-call timeouts kept
     assert all(m.is_closed for m in made)
+
+
+def test_swarmui_evicted_client_closes_after_its_request(monkeypatch):
+    """A client pushed out of the pool mid-request is closed only when that
+    request ends (a long generation on an override address survives)."""
+    import backend.core.swarmui_client as sc
+    made = {}
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            self.is_closed = False
+
+        async def aclose(self):
+            self.is_closed = True
+
+    monkeypatch.setattr(sc.httpx, "AsyncClient", FakeClient)
+    c = sc.SwarmUIClient()
+
+    async def run():
+        async with c._http("http://10.0.0.1:1") as busy:
+            made["busy"] = busy
+            for i in range(2, 2 + sc.MAX_HTTP_CLIENTS + 1):   # evicts 10.0.0.1
+                async with c._http(f"http://10.0.0.{i}:1"):
+                    pass
+            assert "http://10.0.0.1:1" not in c._http_clients
+            assert not busy.is_closed                 # still in use
+        assert busy.is_closed                         # closed by its last user
+        await c.aclose()
+
+    asyncio.run(run())
+

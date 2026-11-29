@@ -180,4 +180,21 @@ describe('composerStore savePages', () => {
     expect(body.pages.map((p: ComposerPage) => p.id)).toEqual(['p1', 'p2']);
     expect(body.order).toBeUndefined();
   });
+
+  it('saves every page while the server has none (the blank placeholder)', async () => {
+    load([], 'proj-empty');                       // a client-only blank page
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ success: true, base: 'b2' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const blank = useComposerStore.getState().pages[0];
+    useComposerStore.setState(st => ({ pages: [...st.pages, page('p2', [])] }));
+    await expect(useComposerStore.getState().savePages()).resolves.toBe('saved');
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.pages.map((p: ComposerPage) => p.id)).toEqual([blank.id, 'p2']);
+    // once saved, the server has them: back to partial saves
+    useComposerStore.setState(st => ({ pages: [...st.pages, page('p3', [])] }));
+    await useComposerStore.getState().savePages();
+    const body2 = JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string);
+    expect(body2.changed.map((p: ComposerPage) => p.id)).toEqual(['p3']);
+  });
 });
