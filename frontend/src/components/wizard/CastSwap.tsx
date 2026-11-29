@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { FiCornerUpLeft, FiPlus, FiRepeat, FiUser } from 'react-icons/fi';
 import { useTranslation, fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
 import { findInLibrary, parseNames, type LibraryCharacter } from './wizardLogic';
 import { storyNames, swapNames } from './swapLogic';
 
@@ -14,7 +14,7 @@ export function CastSwap({ storyText, cast, library, disabled, onApply }: {
   onApply: (storyText: string, cast: string[]) => void;
 }) {
   const w = useTranslation().t.wizard.story;
-  const tip = useTips().wizard.story;
+  const tip = useWizardTips().story;
   const [swaps, setSwaps] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState<string[]>([]);
   const [typed, setTyped] = useState('');

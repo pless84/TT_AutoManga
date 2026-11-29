@@ -8,6 +8,7 @@ honouring them would let any request read (and export) arbitrary files.
 """
 import base64
 import io
+from collections import OrderedDict
 from pathlib import Path
 from typing import Callable, Optional
 from PIL import Image
@@ -59,3 +60,47 @@ def make_resolver(asset_store) -> Callable[[str], Optional[Image.Image]]:
             return None
         return None
     return resolve
+
+
+MEMO_PIXELS = 48_000_000   # decoded pixels one export keeps around (~190 MB as RGBA)
+
+
+def memo_resolver(resolve: Optional[Callable[[str], Optional[Image.Image]]],
+                  max_pixels: int = MEMO_PIXELS) -> Optional[Callable[[str], Optional[Image.Image]]]:
+    """One export's resolver: each ref is opened and decoded once, while it is
+    among the most recently used ``max_pixels`` worth of images. An export
+    meets the same picture again and again (a collection cover and title
+    thumbnail re-render an episode's first page, overlays and panels repeat
+    across pages); the renderer only reads the images (crop/convert make new
+    ones), so sharing one decoded image is safe. Misses are not remembered."""
+    if resolve is None:
+        return None
+    cache: "OrderedDict[str, Image.Image]" = OrderedDict()
+    used = 0
+
+    def r(url: str) -> Optional[Image.Image]:
+        nonlocal used
+        if not isinstance(url, str) or not url:
+            return resolve(url)
+        img = cache.get(url)
+        if img is not None:
+            cache.move_to_end(url)
+            return img
+        img = resolve(url)
+        if img is None:
+            return None
+        try:
+            img.load()   # decode now, once (Image.open is lazy)
+        except Exception:
+            return None
+        px = img.width * img.height
+        if px > max_pixels:
+            return img   # too big to keep
+        cache[url] = img
+        used += px
+        while used > max_pixels:
+            _, old = cache.popitem(last=False)
+            used -= old.width * old.height
+        return img
+
+    return r

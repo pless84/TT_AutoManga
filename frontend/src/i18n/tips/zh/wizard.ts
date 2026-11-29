@@ -1,0 +1,70 @@
+// Chinese tooltip text for ../wizard.ts; `typeof en` makes it carry every key.
+import type en from '../wizard';
+
+const zh: typeof en = {
+  stepper: '跳到这一步。后面的步骤会随着漫画完成逐步解锁。',
+  startOver: '新建一部漫画，当前这部仍保存在作品中。',
+  back: '返回上一步，已填写的内容不会丢失。',
+  next: '保存这一步并继续',
+  story: {
+    name: '漫画标题，之后可以修改。',
+    importFile: '从 .md 或 .txt 文件载入故事（支持 UTF-8、UTF-16、GBK），也可以把文件直接拖到文本框里。',
+    castAdd: '在本漫画中使用角色库里的 {name}',
+    castRemove: '不再在本漫画中使用 {name}',
+    swapPick: '选择角色库中的角色，在整个故事里替换 {name}',
+    swapAdd: '添加未被识别的名字，再选择用谁替换',
+    swapApply: '用所选角色改写故事。只替换完整的词，"Ann" 不会改动 "Anna"。',
+    swapUndo: '把故事和出场角色恢复到替换之前',
+    text: '用平实的文字写故事：谁、在哪里、发生了什么。几段就够了。',
+    length: 'AI 拆分的分镜数量：短（1-2 格）到长（10 格以上）',
+    rtl: '日漫顺序：分格和气泡从右往左读',
+    ltr: '欧美顺序：分格和气泡从左往右读',
+    withAI: '让 AI 把故事拆成分镜（需在 设置 → API 配置 LLM），下一步可以修改。',
+    manual: '不用 AI，下一步自己逐格填写',
+    resume: '在向导中打开这个项目，从上次的进度继续',
+  },
+  panels: {
+    up: '把这一格往前移一位',
+    down: '把这一格往后移一位',
+    remove: '删除这一格',
+    scene: '画面内容：地点、人物、动作。会作为生成图片的提示词。',
+    characters: '出场人物，用逗号分隔。画风步骤中的外貌描述会加入这张图。',
+    addCharacter: '把 {name} 加到这一格',
+    shot: '镜头远近：远景展示环境，特写展示面部。整页大图会独占一页。',
+    dialogue: '一行一个对话气泡。写成“名字：台词”，气泡会指向说话的人。',
+    add: '在末尾添加一个空白分镜',
+  },
+  look: {
+    preset: '使用这种画风，仍可在下方修改文字。',
+    previewAll: '为还没有预览的画风各画一张示例图：使用你的图像模型、同一场景和同一种子。',
+    preview: '用你的图像模型画一张这种画风的示例图',
+    redraw: '重新画这张示例图，例如更换模型或修改设置之后',
+    previewFailed: '上次预览失败：',
+    style: '加到每张图的画风描述，例如“水彩，低饱和色彩”',
+    tags: '适用于理解短关键词的 SDXL 类模型（Illustrious、NoobAI）',
+    prose: '适用于能读懂完整句子的模型（Qwen Image、Flux）',
+    appearance: '这个角色的外貌，会加入其出场的每一格。写清发型、眼睛、服装能保持一致。',
+    appearanceLibrary: '{name} 在你的角色库中：留空即使用其外貌、LoRA 和设定图。这里填写的内容只在本漫画中替换外貌。',
+  },
+  art: {
+    generate: '用 SwarmUI 绘制所有还没有图片的分镜。绘制时可以离开这个页面。',
+    redo: '用新的随机种子（决定画面变化的数字）重画这一格',
+  },
+  pages: {
+    perPage: '每页最多几格。整页大图总是单独一页。',
+    dynamic: '让分格边框倾斜，页面更有戏剧感和电影感',
+    build: '把已绘制的分镜排到页面上，并根据台词添加气泡。重新生成会替换现有页面。',
+  },
+  finish: {
+    coverTitle: '印在封面上的标题',
+    subtitle: '可选的第二行，例如“第一话”',
+    cover: '用第一张图和这个标题生成封面，放在第一页',
+    pageNumbers: '在每页底部印页码（封面除外）',
+    pdf: '把漫画下载为一个 PDF 文件',
+    zip: '把每一页下载为 PNG 图片，打包成 ZIP',
+    composer: '在编辑器中打开页面，手动移动气泡、换图或改排版',
+    newComic: '从第一步开始新建漫画，当前这部仍保存在作品中。',
+  },
+};
+
+export default zh;

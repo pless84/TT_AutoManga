@@ -3,7 +3,7 @@ import { FiGrid, FiPlus, FiTrash2, FiFolder, FiEye, FiEdit2, FiChevronLeft, FiCh
 import { useProjectStore } from '../../store/projectStore';
 import { useExportScale } from '../../hooks/useExportScale';
 import { fill, useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useShowcaseTips } from '../../i18n/tips/showcase';
 import { renderPageToImage } from '../composer/pageRenderer';
 import type { Project, ComposerPage, ContentRating } from '../../types';
 import { CollectionsView } from './CollectionsView';
@@ -16,7 +16,7 @@ export function ShowcaseTab() {
   const { setCurrentProject, setActiveTab, setComposerProjectId, loadProjectWithImages } = useProjectStore();
   const exportScale = useExportScale();
   const { t } = useTranslation();
-  const tip = useTips().showcase;
+  const tip = useShowcaseTips();
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [mode, setMode] = useState<'browse' | 'viewing' | 'editing'>('browse');
@@ -516,7 +516,7 @@ function ComicReader({ project, page, onPageChange, onBack, onEdit }: {
   onBack: () => void;
   onEdit: () => void;
 }) {
-  const tip = useTips().showcase;
+  const tip = useShowcaseTips();
   const pages: ComposerPage[] = project.composerPages || [];
   const total = pages.length;
 

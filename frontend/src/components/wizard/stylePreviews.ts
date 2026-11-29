@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { PromptFormat } from './wizardLogic';
 import { api } from '../../api/client';
+import { untilVisible } from '../../hooks/usePoll';
 
 /**
  * Art-style previews for the wizard's Look step: one small picture per style,
@@ -96,6 +97,7 @@ export const useStylePreviews = create<PreviewState>()(
         const settled = new Set<number>();
         for (;;) {
           await new Promise(r => setTimeout(r, POLL_MS));
+          await untilVisible();   // a background tab sends no requests (the job keeps running)
           let snap: JobSnapshot;
           try {
             snap = await api.get<JobSnapshot>(`/api/agent/jobs/${jobId}`);

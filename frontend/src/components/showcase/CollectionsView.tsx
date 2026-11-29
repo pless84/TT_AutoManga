@@ -20,7 +20,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { fill, useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useShowcaseTips } from '../../i18n/tips/showcase';
 import type { Project } from '../../types';
 import { CollectionExportDialog } from './CollectionExportDialog';
 import { MatureCover } from './MatureCover';
@@ -46,7 +46,7 @@ export function CollectionsView({ projects, openId, onOpen, onView, onEdit, onEx
   onOpen: (id: string | null) => void;
 }) {
   const { t } = useTranslation();
-  const tip = useTips().showcase;
+  const tip = useShowcaseTips();
   const [collections, setCollections] = useState<Collection[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -392,7 +392,7 @@ function EpisodeRow({ ep, index, count, collectionName, isCover, onMove, onRemov
   onSetCover: () => void;
 }) {
   const { t } = useTranslation();
-  const tip = useTips().showcase;
+  const tip = useShowcaseTips();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: ep.id });
   const style = {
     transform: CSS.Transform.toString(transform),

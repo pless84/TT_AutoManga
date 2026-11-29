@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import { FiChevronDown, FiChevronRight, FiLayers, FiList, FiZap } from 'react-icons/fi';
 import { fill, useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useComicsTips } from '../../i18n/tips/comics';
 import { entryAt, entryLabel, listOf, targetLabel, type Outline, type OutlineEntry, type OutlineKind, type OutlinePage, type OutlinePanel as Panel, type OutlineScene, type OutlineWords } from './outline';
 
 interface Props {
@@ -25,7 +25,7 @@ const name = (id: string) => (id ? id[0].toUpperCase() + id.slice(1) : id);
 export const OutlinePanel = memo(function OutlinePanel({ outline, caret, open, onToggle, mode, onMode, words, aiBlocked, onPick, onAi, onBatch, batchBlocked }: Props) {
   const { t } = useTranslation();
   const c = t.comics;
-  const tip = useTips().comics;
+  const tip = useComicsTips();
   const listRef = useRef<HTMLUListElement>(null);
   const entries = listOf(outline, mode);
   const active = open ? entryAt(entries, caret, outline.length) : null;

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { FiRefreshCw, FiCopy, FiCheck, FiZap, FiTag, FiShuffle, FiUpload } from 'react-icons/fi';
 import { useProjectStore } from '../../store/projectStore';
-import { useTips } from '../../hooks/useTips';
+import { usePromptTips } from '../../i18n/tips/prompt';
 import { usePoll } from '../../hooks/usePoll';
 import { useTranslation, fill } from '../../hooks/useTranslation';
 import type { Panel } from '../../types';
@@ -30,7 +30,7 @@ function toErrorMessage(error: unknown): string {
 export function PromptLabTab() {
   const { panels, updatePanelPrompt, settings, promptMode, setPromptMode, addPanel } = useProjectStore();
   const { t } = useTranslation();
-  const tip = useTips().prompt;
+  const tip = usePromptTips();
   const [selectedPanelId, setSelectedPanelId] = useState<string>('');
   const [inputText, setInputText] = useState('');
   const [outputText, setOutputText] = useState('');

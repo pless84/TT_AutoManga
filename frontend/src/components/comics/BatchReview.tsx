@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FiAlertTriangle, FiCheck, FiCheckCircle, FiCircle, FiLoader, FiShield, FiSquare, FiTrash2, FiX, FiXCircle } from 'react-icons/fi';
 import { fill, useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useComicsTips } from '../../i18n/tips/comics';
 import { PlanStatus, RewriteDiff } from './AiRewrite';
 import { finished, textHash, type Batch, type BatchResult } from './batchApply';
 import { filterResults, flagged, passing, toApply, useBatchReview, type BatchFilter } from './batchDecisions';
@@ -24,7 +24,7 @@ const NO_APPLIED: number[] = [];
 export function BatchReview({ batch, editorText, onApply, onStop, onClear }: Props) {
   const { t } = useTranslation();
   const c = t.comics;
-  const tip = useTips().comics;
+  const tip = useComicsTips();
   const decisions = useBatchReview(s => s.decisions[batch.id] ?? NO_DECISIONS) as Record<number, 'accept' | 'reject'>;
   const applied = useBatchReview(s => s.applied[batch.id] ?? NO_APPLIED);
   const decide = useBatchReview(s => s.decide);

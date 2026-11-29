@@ -5,7 +5,7 @@ import { TABS } from './tabs';
 import { Tour } from './components/tour/Tour';
 import { hasTour, isSeen } from './components/tour/tourLogic';
 import { TooltipLayer } from './components/tooltip/TooltipLayer';
-import { useTips } from './hooks/useTips';
+import { useCommonTips } from './i18n/tips/common';
 import { useProjectStore } from './store/projectStore';
 import { useTranslation } from './hooks/useTranslation';
 import { api } from './api/client';
@@ -16,7 +16,7 @@ function App() {
   const activeTab = useProjectStore(s => s.activeTab);
   const setSettings = useProjectStore(s => s.setSettings);
   const { t } = useTranslation();
-  const tip = useTips();
+  const tip = useCommonTips();
   // the tab whose tour is open; a tab's tour starts by itself on its first visit
   const [tourTab, setTourTab] = useState<string | null>(null);
 
@@ -81,7 +81,7 @@ function App() {
               <p>{description}</p>
             </div>
             {hasTour(activeTab) && (
-              <button type="button" className="btn btn-ghost tour-help" data-tip={tip.common.tour}
+              <button type="button" className="btn btn-ghost tour-help" data-tip={tip.tour}
                 onClick={() => setTourTab(activeTab)}>
                 <FiHelpCircle size={16} /> {t.tour.button}
               </button>

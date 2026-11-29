@@ -19,7 +19,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useProjectStore } from '../../store/projectStore';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useStoryboardTips } from '../../i18n/tips/storyboard';
 import type { Panel } from '../../types';
 import { useStoryImport } from './useStoryImport';
 import { api } from '../../api/client';
@@ -30,7 +30,7 @@ function SortablePanel({ panel, index, onUpdate, onDelete }: {
   onUpdate: (id: string, updates: Partial<Panel>) => void;
   onDelete: (id: string) => void;
 }) {
-  const tip = useTips().storyboard;
+  const tip = useStoryboardTips();
   const [isEditing, setIsEditing] = useState(false);
   const [editScene, setEditScene] = useState(panel.scene);
   const [editDialogue, setEditDialogue] = useState(panel.dialogue);
@@ -125,7 +125,7 @@ function SortablePanel({ panel, index, onUpdate, onDelete }: {
 export function StoryboardTab() {
   const { panels, setPanels, updatePanel, removePanel, settings } = useProjectStore();
   const { t } = useTranslation();
-  const tip = useTips().storyboard;
+  const tip = useStoryboardTips();
   const [novelText, setNovelText] = useState('');
   const [detailLevel, setDetailLevel] = useState(settings.defaults.detailLevel);
   const [isGenerating, setIsGenerating] = useState(false);

@@ -1,9 +1,9 @@
-import { useTips } from '../../hooks/useTips';
+import { useSettingsTips } from '../../i18n/tips/settings';
 import type { SettingsSectionProps } from './useSettingsData';
 
 /** Settings → Default settings: language, detail level, auto-save. */
 export function DefaultsSection({ localSettings, setLocalSettings }: SettingsSectionProps) {
-  const tip = useTips().settings;
+  const tip = useSettingsTips();
 
   return (
     <div className="settings-section card" data-tour="settings-defaults">

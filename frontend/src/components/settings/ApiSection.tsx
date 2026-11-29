@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { FiEye, FiEyeOff } from 'react-icons/fi';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useSettingsTips } from '../../i18n/tips/settings';
 import type { SettingsSectionProps } from './useSettingsData';
 
 /** Settings → OpenAI compatible API: endpoint, key, model, system prompts. */
 export function ApiSection({ localSettings, setLocalSettings }: SettingsSectionProps) {
   const { t } = useTranslation();
-  const tip = useTips().settings;
+  const tip = useSettingsTips();
   const [showApiKey, setShowApiKey] = useState(false);
 
   return (

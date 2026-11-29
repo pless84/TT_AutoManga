@@ -1,6 +1,8 @@
+import { tipsHook } from '../../hooks/useTips';
+
 // Tooltip text for the comics tab, keyed by control. Shown on hover/keyboard
 // focus by components/tooltip/TooltipLayer via a data-tip attribute.
-// `zh: typeof en` makes the compiler insist both languages have every key.
+// The Chinese text is in zh/comics.ts (loaded with the zh translations).
 // Controls whose hint already lives in i18n `comics.*` (AI rewrite, batch,
 // outline, uncut edition) reuse that text instead of repeating it here.
 const en = {
@@ -63,57 +65,7 @@ const en = {
   outlineMode: 'List the script by pages, scenes or panels',
 };
 
-const zh: typeof en = {
-  refresh: '从 Comics 文件夹重新载入脚本列表',
-  upload: '上传 .comic、.txt 或 .md 脚本（也可以拖到这个列表上）。编剧格式的脚本（PAGE 1 / PANEL 1 / VISUAL: ...）会转换为 .comic。不会覆盖已有脚本。',
-  newScript: '新建一个空白脚本',
-  newName: '新脚本的文件名：字母、数字、- 和 _，不带扩展名',
-  dismiss: '点击关闭',
-  item: '打开这个脚本：编辑、运行，并查看页面和分镜',
-  face: '对单人分镜的脸部再画一遍：更慢，但脸更清晰',
-  dryRun: '用占位图排版页面：不绘制，也不发送到 AutoManga',
-  import: '用已绘制的分镜生成 AutoManga 项目，未绘制的分镜留空',
-  paint: '在 SwarmUI 上绘制缺失或改动过的分镜，然后导入。一次只能运行一个。',
-  stop: '停止这次运行，已绘制的分镜会保留。',
-  openComposer: '在编辑器中打开导入的项目，精修页面',
-  gotoLine: '跳到脚本中的这一行',
-  viewScript: '编辑脚本文本（• 表示有未保存的修改）',
-  viewLog: '这个脚本上一次运行的输出',
-  viewPages: '上一次运行渲染出的页面',
-  viewPanels: '每个分镜的图片、种子和提示词：可重画或尝试变体',
-  save: '把脚本保存到 Comics 文件夹（Ctrl+S / ⌘S）',
-  selectAll: '全选或清除所有分镜，用于重画或变体',
-  pickPanel: '选中这个分镜，用于重画或变体',
-  repaint: '重新绘制选中的分镜（即使已是最新），然后导入',
-  variants: '为每个选中的分镜绘制 {n} 个不同种子供挑选，不会导入。',
-  applyPinned: '把固定的变体放进对应分镜（不重新绘制），然后导入',
-  promptDetails: '显示这个分镜使用的提示词、反向提示词、模型和尺寸',
-  copyPrompt: '复制提示词',
-  copyNegative: '复制反向提示词',
-  variantOpen: '查看这个变体的大图',
-  useSeed: '在脚本中固定这个种子（会保存脚本），之后“应用固定”就用这张图。',
-  useSeedOld: '由旧提示词绘制：固定这个种子（会保存脚本）后，分镜会重新绘制',
-  aiInstruction: '可选的额外要求（自定义时必填）。Ctrl+Enter / ⌘Enter 运行。',
-  aiRemoveTodo: '同时删除这个片段的 todo 标记',
-  aiCancel: '不再等待 AI，什么都不会改变。',
-  aiRun: '把这个片段发送给 AI。只有接受后脚本才会改变。',
-  aiDiscard: '丢弃这个建议，脚本保持原样',
-  aiRetry: '让 AI 重新给出一个不同的建议',
-  aiAccept: '用这个建议替换编辑器中的片段。保存后才会保留。',
-  aiAcceptAnyway: '这个建议没通过脚本检查。仍然替换（之后可以手动修改）。',
-  batchKind: '按场景、页面或分镜逐块改写脚本',
-  scopeAll: '脚本中的所有片段',
-  scopeUncut: '只改写无删减版的片段（PAGE uncut / PANEL uncut）',
-  scopeChosen: '只改写下面勾选的片段',
-  batchInstruction: '随每个片段一起发送的可选要求（自定义时必填）',
-  batchStart: '在后台逐块改写。审阅并应用之前什么都不会改变。',
-  batchStop: '停止批量改写。已完成的建议会保留，进行中的片段回到等待状态。',
-  batchFilter: '只显示这种状态的片段',
-  acceptPassing: '接受所有通过脚本检查的建议',
-  rejectAll: '拒绝所有尚未应用的建议',
-  accept: '采用这个建议（快捷键 A）',
-  reject: '跳过这个建议（快捷键 R）',
-  outlineMode: '按页面、场景或分镜列出脚本',
-};
+export default en;
 
-export default { en, zh };
+/** This file's tips in the current language. */
+export const useComicsTips = tipsHook('comics', en);

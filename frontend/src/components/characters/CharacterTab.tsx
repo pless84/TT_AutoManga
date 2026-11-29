@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { FiUser, FiPlus, FiEdit2, FiTrash2, FiImage, FiCopy, FiUpload } from 'react-icons/fi';
 import { useProjectStore } from '../../store/projectStore';
 import { useTranslation, fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useCharactersTips } from '../../i18n/tips/characters';
 import type { Character, CharacterLora } from '../../types';
 import { TrainingPanel } from './TrainingPanel';
 import { uploadSheet, isInlineImage } from './sheetAsset';
@@ -29,7 +29,7 @@ interface SwarmLora {
 const DEFAULT_LORA_WEIGHT = 0.8;
 
 export function CharacterTab() {
-  const tip = useTips().characters;
+  const tip = useCharactersTips();
   const { characters, setCharacters, addCharacter, updateCharacter, removeCharacter, extractCharactersFromPanels } = useProjectStore();
   const { t } = useTranslation();
   const [selectedCharId, setSelectedCharId] = useState<string | null>(null);

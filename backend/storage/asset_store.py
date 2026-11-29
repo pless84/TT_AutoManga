@@ -13,6 +13,7 @@ import shutil
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
@@ -28,6 +29,7 @@ class AssetStore:
         self.root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._index: Dict[str, Dict[str, Any]] = self._load()
+        self._local = threading.local()   # per thread: batch depth, unflushed changes
 
     def _load(self) -> Dict[str, Dict[str, Any]]:
         if self.index_file.exists():
@@ -47,8 +49,30 @@ class AssetStore:
         return {}
 
     def _flush(self) -> None:
+        """Write index.json (caller holds _lock); inside batch(), only note
+        that it must be written. Compact: it grows with every asset and is
+        rewritten whole."""
+        if getattr(self._local, "depth", 0):
+            self._local.dirty = True
+            return
         atomic_write_json(self.index_file, self._index,
-                          ensure_ascii=False, indent=2)
+                          ensure_ascii=False, separators=(",", ":"))
+
+    @contextmanager
+    def batch(self):
+        """Within this block (on this thread) index changes are written once,
+        when it ends, instead of once per asset; also when the block raises,
+        since the asset files are already on disk. Nests."""
+        depth = getattr(self._local, "depth", 0)
+        self._local.depth = depth + 1
+        try:
+            yield self
+        finally:
+            self._local.depth = depth
+            if depth == 0 and getattr(self._local, "dirty", False):
+                self._local.dirty = False
+                with self._lock:
+                    self._flush()
 
     def save_bytes(self, data: bytes, ext: str = "png", *,
                    project_id: Optional[str] = None, kind: str = "embed",

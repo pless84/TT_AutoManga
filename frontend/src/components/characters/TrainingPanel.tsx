@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FiCopy, FiPlay, FiSquare, FiTrash2, FiUpload, FiImage, FiDownload } from 'react-icons/fi';
 import { useProjectStore } from '../../store/projectStore';
 import { useTranslation, fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useCharactersTips } from '../../i18n/tips/characters';
 import { usePoll } from '../../hooks/usePoll';
 import { api } from '../../api/client';
 import type { Character } from '../../types';
@@ -55,7 +55,7 @@ function triggerFor(name: string) {
 export function TrainingPanel({ character }: { character: Character }) {
   const { t } = useTranslation();
   const tt = t.training;
-  const tip = useTips().characters;
+  const tip = useCharactersTips();
   const currentProject = useProjectStore(s => s.currentProject);
   const updateCharacter = useProjectStore(s => s.updateCharacter);
   const setCharacters = useProjectStore(s => s.setCharacters);

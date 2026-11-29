@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { FiDownload, FiImage, FiLayers, FiPlus } from 'react-icons/fi';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
 import { useExportScale } from '../../hooks/useExportScale';
 import { api } from '../../api/client';
 import { Nav, Tip, type StepProps } from './wizardShared';
 
 export function FinishStep({ state, update, project, refresh, run, busy, goTo, w, panels, pages, openComposer, startNew }:
   StepProps & { openComposer: () => void; startNew: () => void }) {
-  const tip = useTips().wizard;
+  const tip = useWizardTips();
   const exportScale = useExportScale();
   const [title, setTitle] = useState(project?.name || '');
   const [subtitle, setSubtitle] = useState('');

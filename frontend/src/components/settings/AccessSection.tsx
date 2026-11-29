@@ -1,7 +1,7 @@
 import { FiX } from 'react-icons/fi';
 import { useState, useEffect } from 'react';
 import { useTranslation, fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useSettingsTips } from '../../i18n/tips/settings';
 import { changePassword, fetchAuthStatus, fetchGoogleConfig, logout, logoutAll, setAllowedEmails, setPasswordLogin } from '../../auth';
 import type { AuthStatus, GoogleConfig } from '../../auth';
 import { SET_PASSWORD_CMD } from '../auth/LoginScreen';
@@ -9,7 +9,7 @@ import { SET_PASSWORD_CMD } from '../auth/LoginScreen';
 /** Settings → Access: the login gate (backend/core/auth.py). */
 export function AccessSection() {
   const { t } = useTranslation();
-  const tip = useTips().settings;
+  const tip = useSettingsTips();
   const a = t.auth;
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [current, setCurrent] = useState('');
@@ -167,7 +167,7 @@ const EMAIL_RE = /^[^@\s<>()[\],;:"]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
     password-login switch (backend/api/auth_google.py; docs/GOOGLE_LOGIN.md). */
 function GoogleAccess({ onChange }: { onChange: () => void }) {
   const { t } = useTranslation();
-  const tip = useTips().settings;
+  const tip = useSettingsTips();
   const a = t.auth;
   const [cfg, setCfg] = useState<GoogleConfig | null>(null);
   const [draft, setDraft] = useState('');

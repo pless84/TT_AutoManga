@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FiLayers, FiX, FiZap } from 'react-icons/fi';
 import { fill, useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useComicsTips } from '../../i18n/tips/comics';
 import type { AiAction } from './AiRewrite';
 import { batchCandidates, chooseBlocks, draftUncutAllowed, estimate, requestBlocks, type BatchScope } from './batchPlan';
 import type { OutlineKind, OutlineWords } from './outline';
@@ -29,7 +29,7 @@ interface Props {
 export function BatchDialog({ text, words, model, blocked, replaces, onStart, onClose }: Props) {
   const { t } = useTranslation();
   const c = t.comics;
-  const tip = useTips().comics;
+  const tip = useComicsTips();
   const ref = useRef<HTMLDialogElement>(null);
   const [kind, setKind] = useState<OutlineKind>('scene');
   const [scope, setScope] = useState<BatchScope>('all');

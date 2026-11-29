@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FiImage, FiRefreshCw, FiZap } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
 import { usePoll } from '../../hooks/usePoll';
 import type { Panel } from '../../types';
 import { promptForPanel, isComicsConversion } from './wizardLogic';
@@ -11,7 +11,7 @@ import { Nav, Tip, type StepProps } from './wizardShared';
 type JobSnap = { status: string; total: number; done: number; items: { panel_id: string; status: string; error?: string }[] };
 
 export function ArtStep({ state, project, refresh, run, busy, goTo, w, panels }: StepProps) {
-  const tip = useTips().wizard;
+  const tip = useWizardTips();
   const [swarm, setSwarm] = useState<'checking' | 'ok' | 'down'>('checking');
   const [job, setJob] = useState<JobSnap | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
