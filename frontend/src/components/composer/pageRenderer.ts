@@ -1,5 +1,6 @@
 import type { ComposerPage, ImageElement, TextElement, BubbleElement } from '../../types';
 import { tailGeometry, wedgePath, parseStars, SERVER_INSET, type TailGeometry } from './tailGeometry';
+import { imageRects } from './imageRects';
 
 export function renderPageToImage(page: ComposerPage): Promise<string> {
   return new Promise(resolve => {
@@ -18,7 +19,7 @@ export function renderPageToImage(page: ComposerPage): Promise<string> {
       .filter(e => e.visible)
       .sort((a, b) => a.zIndex - b.zIndex);
 
-    const imgEls = sortedEls.filter(e => e.type === 'image');
+    const imgEls = sortedEls.filter(e => e.type === 'image' || e.type === 'page-image');
 
     const drawAll = (loadedImages: Record<string, HTMLImageElement>) => {
       sortedEls.forEach(el => {
@@ -27,7 +28,7 @@ export function renderPageToImage(page: ComposerPage): Promise<string> {
         const ew = (el.width / 100) * w;
         const eh = (el.height / 100) * h;
 
-        if (el.type === 'image') {
+        if (el.type === 'image' || el.type === 'page-image') {
           drawImageEl(ctx, el as ImageElement, loadedImages, x, y, ew, eh);
         } else if (el.type === 'text') {
           drawTextEl(ctx, el as TextElement, x, y, ew, eh);
@@ -80,37 +81,12 @@ function drawImageEl(
   ctx.rect(x, y, ew, eh);
   ctx.clip();
 
-  // object-fit: cover behavior
-  const imgW = img.naturalWidth;
-  const imgH = img.naturalHeight;
-  const imgAspect = imgW / imgH;
-  const slotAspect = ew / eh;
-
-  let sx: number, sy: number, sw: number, sh: number;
-  if (imgAspect > slotAspect) {
-    // image wider than slot → crop sides
-    sh = imgH;
-    sw = imgH * slotAspect;
-    sx = (imgW - sw) / 2;
-    sy = 0;
-  } else {
-    // image taller than slot → crop top/bottom
-    sw = imgW;
-    sh = imgW / slotAspect;
-    sx = 0;
-    sy = (imgH - sh) / 2;
-  }
-
-  // Apply cropArea offset if present
-  if (el.cropArea) {
-    const ca = el.cropArea;
-    sx = ca.x * imgW;
-    sy = ca.y * imgH;
-    sw = ca.width * imgW;
-    sh = ca.height * imgH;
-  }
-
-  ctx.drawImage(img, sx, sy, sw, sh, x, y, ew, eh);
+  // object-fit cover or the cropArea, placed with imageScale/imageOffsetX/Y: the same rects
+  // as the server renderer (shared fixture image_crop_cases.json)
+  const { source, dest } = imageRects(el, ew, eh, img.naturalWidth, img.naturalHeight);
+  const [sx, sy, sw, sh] = source;
+  const [dx, dy, dw, dh] = dest;
+  ctx.drawImage(img, sx, sy, sw, sh, x + dx, y + dy, dw, dh);
   ctx.restore();
 }
 

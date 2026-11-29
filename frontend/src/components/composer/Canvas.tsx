@@ -6,6 +6,7 @@ import { useTips } from '../../hooks/useTips';
 import { ImagePicker } from './ImagePicker';
 import { DEFAULT_CORNERS } from '../../types';
 import { tailGeometry, wedgePath } from './tailGeometry';
+import { imageCss } from './imageRects';
 import type {
   ComposerElement,
   BubbleElement,
@@ -921,8 +922,7 @@ function FrameElement({
             data-image-el-id={el.id}
             onMouseDown={(e) => onImageMouseDown(e, el.id)}
             style={{
-              transform: `translate(${(el as ImageElement | PageImageElement).imageOffsetX ?? 0}%, ${(el as ImageElement | PageImageElement).imageOffsetY ?? 0}%) scale(${(el as ImageElement | PageImageElement).imageScale ?? 1})`,
-              transformOrigin: 'center center',
+              ...imageCss(el as ImageElement | PageImageElement),
               cursor: isDraggable ? 'move' : 'default',
             }}
           />

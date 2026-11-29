@@ -17,6 +17,7 @@ import { PropertiesPanel } from './PropertiesPanel';
 import { renderPageToImage } from './pageRenderer';
 import { isTextEntry } from './textEntry';
 import { AUTH_RESTORED_EVENT } from '../../auth';
+import { api, ApiError } from '../../api/client';
 import './composer.css';
 import type { BubbleType, ComposerPage } from '../../types';
 
@@ -314,8 +315,7 @@ export function ComposerTab() {
     const next = !showSfxMenu;
     setShowSfxMenu(next);
     if (next && sfxPresets.length === 0) {
-      fetch('/api/agent/sfx-presets')
-        .then(r => r.json())
+      api.get<{ presets?: typeof sfxPresets }>('/api/agent/sfx-presets')
         .then(d => setSfxPresets(d.presets || []))
         .catch(() => {
           setSfxPresets([]);
@@ -361,17 +361,17 @@ export function ComposerTab() {
         if (pre === 'error') flash(t.composer.saveFailed || 'Save failed');
         return;
       }
-      const resp = await fetch(`/api/agent/projects/${projectId}/plan-pages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apply: true, panels_per_page: 4 }),
-      });
-      if (!resp.ok) {
-        console.error('plan-pages failed:', resp.status);
-        flash(`${t.composer.autoPagesFailed || 'Auto pages failed'} (HTTP ${resp.status})`);
+      let data: { pages_added?: number };
+      try {
+        data = await api.post<{ pages_added?: number }>(`/api/agent/projects/${projectId}/plan-pages`, {
+          json: { apply: true, panels_per_page: 4 },
+        });
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        console.error('plan-pages failed:', e.status);
+        flash(`${t.composer.autoPagesFailed || 'Auto pages failed'} (HTTP ${e.status})`);
         return;
       }
-      const data = await resp.json();
       if (!data.pages_added) {
         flash(t.composer.autoPagesEmpty || 'Generate panel art first');
         return;
@@ -400,24 +400,19 @@ export function ComposerTab() {
         settings: { ...(storeProject?.settings || {}), detailLevel: 3 },
         composerPages: sentPages,
       };
-      const res = await fetch('/api/projects/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = res.ok ? await res.json().catch(() => null) : null;
+      let status = 0;   // the HTTP error status, 0 = the request succeeded
+      const data = await api.post<{ success?: boolean; project?: { id?: string; name?: string } } | null>(
+        '/api/projects/save', { json: body },
+      ).catch((e: unknown) => { if (e instanceof ApiError) { status = e.status; return null; } throw e; });
       if (!data?.success || !data.project?.id) {
-        flash(`${t.composer.saveFailed || 'Save failed'}${res.ok ? '' : ` (HTTP ${res.status})`}`);
+        flash(`${t.composer.saveFailed || 'Save failed'}${status ? ` (HTTP ${status})` : ''}`);
         return;
       }
       // the base for later page saves (read-only GET)
       let base: string | null = null;
       try {
-        const lr = await fetch(`/api/projects/load/${data.project.id}`);
-        if (lr.ok) {
-          const ld = await lr.json();
-          if (typeof ld.pagesBase === 'string') base = ld.pagesBase;
-        }
+        const ld = await api.get<{ pagesBase?: unknown }>(`/api/projects/load/${data.project.id}`);
+        if (typeof ld.pagesBase === 'string') base = ld.pagesBase;
       } catch { /* base stays unknown; the next save sends null */ }
       setProjectMeta({
         projectId: data.project.id,
@@ -595,11 +590,8 @@ export function ComposerTab() {
     if (!page) return;
     // Server-side rendering first (parity: corners, overlays, borders);
     // fall back to the legacy local canvas renderer on any failure.
-    fetch('/api/render/page', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ page, scale: exportScale }),
-    })
+    // raw: a PNG, and any failure falls back to the canvas
+    api.raw('POST', '/api/render/page', { json: { page, scale: exportScale } })
       .then(async resp => {
         if (resp.ok) {
           const blob = await resp.blob();
@@ -633,11 +625,8 @@ export function ComposerTab() {
     // Server-side rendering keeps the export identical to what the agent
     // pipeline produces; the legacy canvas path stays as a fallback.
     try {
-      const resp = await fetch('/api/render/export', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pages, format: type, scale: exportScale }),
-      });
+      // raw: a PDF/ZIP, and any failure falls back to the canvas
+      const resp = await api.raw('POST', '/api/render/export', { json: { pages, format: type, scale: exportScale } });
       if (resp.ok) {
         const blob = await resp.blob();
         downloadBlob(blob, timestampedName('manga', type));
@@ -655,12 +644,7 @@ export function ComposerTab() {
   const sendToBackend = async (canvasPages: { name: string; dataUrl: string }[], type: 'pdf' | 'zip') => {
     try {
       const endpoint = type === 'pdf' ? '/api/export/composer-pdf' : '/api/export/composer-images';
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pages: canvasPages }),
-      });
-      const data = await response.json();
+      const data = await api.post<{ downloadUrl?: string; success?: boolean }>(endpoint, { json: { pages: canvasPages } });
       if (data.downloadUrl) {
         const a = document.createElement('a');
         a.href = data.downloadUrl;

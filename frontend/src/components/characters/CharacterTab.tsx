@@ -7,6 +7,7 @@ import type { Character, CharacterLora } from '../../types';
 import { TrainingPanel } from './TrainingPanel';
 import { uploadSheet, isInlineImage } from './sheetAsset';
 import { parseAge } from './age';
+import { api, errorMessage } from '../../api/client';
 
 // shape returned by GET /api/character-templates
 interface CharacterTemplateMeta {
@@ -57,46 +58,30 @@ export function CharacterTab() {
   const reportSyncError = (what: string) => (err: unknown) => {
     console.warn(`[characters] ${what} failed:`, err);
   };
-  const checked = (res: Response) => {
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res;
-  };
 
   const addChar = (char: Character) => {
     addCharacter(char);
-    fetch('/api/characters/add', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(char),
-    }).then(checked).catch(reportSyncError('add'));
+    api.post('/api/characters/add', { json: char }).catch(reportSyncError('add'));
   };
 
   const patchChar = (id: string, updates: Partial<Character>) => {
     updateCharacter(id, updates);
-    fetch(`/api/characters/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-    }).then(checked).catch(reportSyncError('update'));
+    api.patch(`/api/characters/${encodeURIComponent(id)}`, { json: updates }).catch(reportSyncError('update'));
   };
 
   const deleteChar = (id: string) => {
     removeCharacter(id);
-    fetch(`/api/characters/${encodeURIComponent(id)}`, { method: 'DELETE' })
-      .then(checked).catch(reportSyncError('delete'));
+    api.del(`/api/characters/${encodeURIComponent(id)}`).catch(reportSyncError('delete'));
   };
 
-  const loadLibrary = () => fetch('/api/characters/')
-    .then(checked)
-    .then(r => r.json())
+  const loadLibrary = () => api.get<unknown>('/api/characters/')
     .then(data => { if (Array.isArray(data)) setCharacters(data); });
 
   // sheets saved as data URLs (before they went to the asset store): move them out of characters.json
   const migrateImages = async () => {
     setMigrating(true);
     try {
-      const r = await fetch('/api/characters/migrate-images', { method: 'POST' }).then(checked);
-      const data = await r.json();
+      const data = await api.post<{ failed?: number }>('/api/characters/migrate-images');
       await loadLibrary();
       if (data.failed) alert(fill(t.characters.migrateFailed, { n: data.failed }));
     } catch (err) {
@@ -107,9 +92,7 @@ export function CharacterTab() {
   };
 
   useEffect(() => {
-    fetch('/api/characters/')
-      .then(checked)
-      .then(r => r.json())
+    api.get<unknown>('/api/characters/')
       .then(data => {
         if (!Array.isArray(data)) return;
         if (data.length === 0) {
@@ -130,14 +113,10 @@ export function CharacterTab() {
 
   useEffect(() => {
     if (!isEditing) return;
-    fetch('/api/assets/swarmui/loras')
-      .then(checked)
-      .then(r => r.json())
+    api.get<{ loras?: unknown } | null>('/api/assets/swarmui/loras')
       .then(data => setSwarmLoras(Array.isArray(data?.loras) ? data.loras : []))
       .catch(() => setSwarmLoras([]));
-    fetch('/api/assets/swarmui/features')
-      .then(checked)
-      .then(r => r.json())
+    api.get<{ ipadapter?: boolean } | null>('/api/assets/swarmui/features')
       .then(data => setIpadapter(!!data?.ipadapter))
       .catch(() => setIpadapter(false));
   }, [isEditing]);
@@ -148,11 +127,7 @@ export function CharacterTab() {
     if (seed.length === 0) return;
     setSeedCandidates([]);
     setCharacters(seed);
-    fetch('/api/characters/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(seed),
-    }).then(checked).catch(reportSyncError('seed'));
+    api.post('/api/characters/', { json: seed }).catch(reportSyncError('seed'));
   };
 
   const startEdit = (char: Character) => {
@@ -173,8 +148,7 @@ export function CharacterTab() {
 
   useEffect(() => {
     if (showTemplates) {
-      fetch('/api/characters/templates/')
-        .then(r => r.json())
+      api.get<unknown>('/api/characters/templates/')
         .then(data => setTemplates(Array.isArray(data) ? data : []))
         .catch(() => setTemplates([]));
     }
@@ -237,18 +211,16 @@ export function CharacterTab() {
     try {
       const prompt = char.appearance;
       
-      const response = await fetch('/api/characters/templates/generate-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt,
-          negative_prompt: 'low quality, blurry, distorted, watermark, text',
-          character_id: charId,
-          project_id: 'default',
-        }),
-      });
-
-      const data = await response.json();
+      // an error status (e.g. 400 refused, 502 SwarmUI) lands in the catch: errorMessage reads its error/detail
+      const data = await api.post<{ success?: boolean; image?: string; notice?: string; error?: string }>(
+        '/api/characters/templates/generate-image', {
+          json: {
+            prompt,
+            negative_prompt: 'low quality, blurry, distorted, watermark, text',
+            character_id: charId,
+            project_id: 'default',
+          },
+        });
       
       if (data.success && data.image) {
         // the asset store keeps the picture; the character only its URL
@@ -265,11 +237,11 @@ export function CharacterTab() {
         if (data.notice) alert(data.notice);
       } else {
         // e.g. SwarmUI's "No model input given" when Settings has no model
-        alert(`Image generation failed: ${data.error || data.detail || `HTTP ${response.status}`}`);
+        alert(`Image generation failed: ${data.error || 'HTTP 200'}`);
       }
     } catch (err) {
       console.error('Failed to generate character image:', err);
-      alert(`Image generation failed: ${(err as Error).message}`);
+      alert(`Image generation failed: ${errorMessage(err)}`);
     } finally {
       setGeneratingFor(null);
     }
@@ -315,11 +287,7 @@ export function CharacterTab() {
       isBuiltIn: false,
       createdAt: new Date().toISOString(),
     };
-    await fetch('/api/characters/templates/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(template),
-    });
+    await api.post('/api/characters/templates/', { json: template });
     alert('Saved as template!');
   };
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation, fill } from '../../hooks/useTranslation';
 import { useTips } from '../../hooks/useTips';
+import { api } from '../../api/client';
 
 /** settings.swarmui's IP-Adapter fields (character-sheet references). */
 export interface IpAdapterSettings {
@@ -35,8 +36,7 @@ export function IpAdapterSection({ value, onChange }: {
 
   useEffect(() => {
     let alive = true;
-    fetch('/api/assets/swarmui/features')
-      .then((r) => (r.ok ? r.json() : null))
+    api.get<{ presets?: unknown } | null>('/api/assets/swarmui/features')
       .then((d) => { if (alive) setPresets(Array.isArray(d?.presets) ? d.presets : []); })
       .catch(() => { if (alive) setPresets([]); });
     return () => { alive = false; };

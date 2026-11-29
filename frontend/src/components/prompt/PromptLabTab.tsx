@@ -6,6 +6,7 @@ import { usePoll } from '../../hooks/usePoll';
 import { useTranslation, fill } from '../../hooks/useTranslation';
 import type { Panel } from '../../types';
 import { tagsText } from './promptTags';
+import { api, ApiError } from '../../api/client';
 
 // response shapes of /api/prompt/enhance and /api/prompt/batch-enhance
 interface EnhanceResponse {
@@ -129,28 +130,20 @@ export function PromptLabTab() {
     setIsGenerating(true);
     startTimer();
     try {
-      const response = await fetch('/api/prompt/enhance', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          scene_description: inputText,
-          mode: promptMode,
-          endpoint: settings.api.endpoint,
-          api_key: settings.api.api_key,
-          model: settings.api.model,
-        }),
-      });
-
-      let data: EnhanceResponse | null = null;
+      let data: EnhanceResponse | null;
       try {
-        data = await response.json() as EnhanceResponse;
-      } catch {
-        data = null;
-      }
-
-      if (!response.ok) {
-        const detail = data?.detail || `HTTP ${response.status}`;
-        setErrorMessage(fill(t.prompt.backendError, { status: response.status, detail }));
+        data = await api.post<EnhanceResponse | null>('/api/prompt/enhance', {
+          json: {
+            scene_description: inputText,
+            mode: promptMode,
+            endpoint: settings.api.endpoint,
+            api_key: settings.api.api_key,
+            model: settings.api.model,
+          },
+        });
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        setErrorMessage(fill(t.prompt.backendError, { status: e.status, detail: e.message }));
         return;
       }
 
@@ -187,28 +180,20 @@ export function PromptLabTab() {
     startTimer();
     try {
       const scenes = panels.map(p => p.scene);
-      const response = await fetch('/api/prompt/batch-enhance', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          scenes,
-          mode: promptMode,
-          endpoint: settings.api.endpoint,
-          api_key: settings.api.api_key,
-          model: settings.api.model,
-        }),
-      });
-
-      let data: EnhanceResponse | null = null;
+      let data: EnhanceResponse | null;
       try {
-        data = await response.json() as EnhanceResponse;
-      } catch {
-        data = null;
-      }
-
-      if (!response.ok) {
-        const detail = data?.detail || `HTTP ${response.status}`;
-        setErrorMessage(fill(t.prompt.backendError, { status: response.status, detail }));
+        data = await api.post<EnhanceResponse | null>('/api/prompt/batch-enhance', {
+          json: {
+            scenes,
+            mode: promptMode,
+            endpoint: settings.api.endpoint,
+            api_key: settings.api.api_key,
+            model: settings.api.model,
+          },
+        });
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        setErrorMessage(fill(t.prompt.backendError, { status: e.status, detail: e.message }));
         return;
       }
 

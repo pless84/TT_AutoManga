@@ -26,16 +26,8 @@ import { CollectionExportDialog } from './CollectionExportDialog';
 import { MatureCover } from './MatureCover';
 import { addEpisodes, episodeTitle, moveItem } from './collectionUtils';
 import type { Collection, CollectionEpisode } from './collectionUtils';
+import { api } from '../../api/client';
 import './collections.css';
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(path, init && init.body
-    ? { ...init, headers: { 'Content-Type': 'application/json', ...(init.headers || {}) } }
-    : init);
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
-  return data as T;
-}
 
 interface Toast { text: string; error?: boolean }
 
@@ -68,7 +60,7 @@ export function CollectionsView({ projects, openId, onOpen, onView, onEdit, onEx
 
   const reload = useCallback(async () => {
     try {
-      const data = await api<{ collections: Collection[] }>('/api/collections');
+      const data = await api.get<{ collections: Collection[] }>('/api/collections');
       setCollections(data.collections || []);
     } catch (e) {
       showError(e);
@@ -94,9 +86,7 @@ export function CollectionsView({ projects, openId, onOpen, onView, onEdit, onEx
 
   const patch = async (id: string, body: Record<string, unknown>) => {
     try {
-      const data = await api<{ collection: Collection }>(`/api/collections/${id}`, {
-        method: 'PATCH', body: JSON.stringify(body),
-      });
+      const data = await api.patch<{ collection: Collection }>(`/api/collections/${id}`, { json: body });
       replace(data.collection);
     } catch (e) {
       showError(e);
@@ -115,8 +105,8 @@ export function CollectionsView({ projects, openId, onOpen, onView, onEdit, onEx
 
   const handleAutoGroup = async () => {
     try {
-      const r = await api<{ created: unknown[]; updated: unknown[]; skipped: unknown[]; collections: Collection[] }>(
-        '/api/collections/auto-group', { method: 'POST' });
+      const r = await api.post<{ created: unknown[]; updated: unknown[]; skipped: unknown[]; collections: Collection[] }>(
+        '/api/collections/auto-group');
       setCollections(r.collections || []);
       const nothing = r.created.length === 0 && r.updated.length === 0;
       setToast({
@@ -135,9 +125,8 @@ export function CollectionsView({ projects, openId, onOpen, onView, onEdit, onEx
     if (!nameModal || !nameModal.name.trim()) return;
     try {
       if (nameModal.mode === 'new') {
-        const data = await api<{ collection: Collection }>('/api/collections', {
-          method: 'POST',
-          body: JSON.stringify({ name: nameModal.name, description: nameModal.description }),
+        const data = await api.post<{ collection: Collection }>('/api/collections', {
+          json: { name: nameModal.name, description: nameModal.description },
         });
         setCollections(list => [...list, data.collection]);
         onOpen(data.collection.id);
@@ -153,7 +142,7 @@ export function CollectionsView({ projects, openId, onOpen, onView, onEdit, onEx
   const handleDelete = async (col: Collection) => {
     if (!confirm(fill(t.showcase.confirmDeleteCollection, { name: col.name }))) return;
     try {
-      await api(`/api/collections/${col.id}`, { method: 'DELETE' });
+      await api.del(`/api/collections/${col.id}`);
       setCollections(list => list.filter(c => c.id !== col.id));
       onOpen(null);
     } catch (e) {

@@ -12,9 +12,9 @@ from backend.composer_builtins import (  # noqa: E402
 )
 
 FRONTEND_STORE = (BACKEND_ROOT.parent / "frontend" / "src" / "store"
-                  / "composerStore.ts")
+                  / "composer" / "templates.ts")
 
-# ids transcribed from frontend/src/store/composerStore.ts TEMPLATES (L65-226)
+# ids transcribed from frontend/src/store/composer/templates.ts TEMPLATES
 FRONTEND_IDS = [
     "blank", "manga-2v", "manga-2h", "manga-3", "manga-4", "manga-6",
     "manga-8", "grid-12", "grid-21", "grid-23", "grid-32", "grid-232",
@@ -35,7 +35,7 @@ def test_frontend_source_still_has_these_ids():
     in the frontend source, and vice versa."""
     src = FRONTEND_STORE.read_text(encoding="utf-8")
     m = re.search(r"const TEMPLATES: ComposerTemplate\[\] = \[", src)
-    assert m, "TEMPLATES block not found in composerStore.ts"
+    assert m, "TEMPLATES block not found in composer/templates.ts"
     block = src[m.start():src.find("export { TEMPLATES }")]
     fe_ids = set(re.findall(r"id: '([a-z0-9-]+)'", block))
     assert fe_ids == set(FRONTEND_IDS)

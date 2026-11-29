@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import type { Panel, Project, AppSettings, TabId, Character } from '../types';
+import { api } from '../api/client';
 
 /** localStorage for the persisted slice, written at most every WRITE_MS: every
  *  set() (each updatePanel while typing, each generated image) would otherwise
@@ -136,9 +137,7 @@ export const useProjectStore = create<ProjectStore>()(
 
       loadProjectWithImages: async (projectId: string) => {
         try {
-          const res = await fetch(`/api/projects/load/${projectId}`);
-          if (!res.ok) return;
-          const data = await res.json();
+          const data = await api.get<{ project?: Project }>(`/api/projects/load/${projectId}`);
           if (data.project) {
             set({ currentProject: data.project, panels: (data.project.panels || []) as Panel[] });
           }

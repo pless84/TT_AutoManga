@@ -135,17 +135,19 @@ def _rotate_local(local: Image.Image, px: int, py: int, rot: float,
     return out, bx0, by0
 
 
-def _draw_image(el, ew, eh, scale, resolve):
-    src = el.get("src")
-    if not src or resolve is None:
-        return None
-    img = resolve(src)
-    if img is None:
-        return None
-    iw, ih = img.size
+Rect = Tuple[float, float, float, float]
 
-    out = Image.new("RGBA", (ew, eh), (0, 0, 0, 0))
 
+def image_rects(el: dict, ew: float, eh: float, iw: float, ih: float) -> Tuple[Rect, Rect]:
+    """Where an image element's picture comes from and where it goes.
+
+    Returns ``(source, dest)`` as ``(x, y, w, h)`` floats: ``source`` in image
+    pixels (object-fit cover, or the element's ``cropArea`` in fractions of the
+    image), ``dest`` in pixels of the element's own ``ew`` x ``eh`` box
+    (``imageScale`` about the centre, ``imageOffsetX/Y`` in percent of the box).
+    The frontend computes the same in ``composer/imageRects.ts``; both are
+    checked against ``tests/fixtures/image_crop_cases.json``.
+    """
     # --- source rect: object-fit cover (pageRenderer.ts) ---
     slot_aspect, img_aspect = ew / eh, iw / ih
     if img_aspect > slot_aspect:
@@ -161,6 +163,21 @@ def _draw_image(el, ew, eh, scale, resolve):
     draw_w, draw_h = ew * s, eh * s
     dx = (ew - draw_w) / 2 + (el.get("imageOffsetX") or 0) / 100 * ew
     dy = (eh - draw_h) / 2 + (el.get("imageOffsetY") or 0) / 100 * eh
+    return (sx, sy, sw, sh), (dx, dy, draw_w, draw_h)
+
+
+def _draw_image(el, ew, eh, scale, resolve):
+    src = el.get("src")
+    if not src or resolve is None:
+        return None
+    img = resolve(src)
+    if img is None:
+        return None
+    iw, ih = img.size
+
+    out = Image.new("RGBA", (ew, eh), (0, 0, 0, 0))
+
+    (sx, sy, sw, sh), (dx, dy, draw_w, draw_h) = image_rects(el, ew, eh, iw, ih)
 
     tw, th = max(1, int(round(draw_w))), max(1, int(round(draw_h)))
     # crop first, then convert: only the visible part is converted to RGBA

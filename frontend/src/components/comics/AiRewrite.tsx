@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FiAlertTriangle, FiCheck, FiRefreshCw, FiX, FiZap } from 'react-icons/fi';
 import { fill, useTranslation } from '../../hooks/useTranslation';
 import { useTips } from '../../hooks/useTips';
+import { api } from '../../api/client';
 import { resolveBlock, type AiBlock, type TargetKind } from './aiBlock';
 import type { OutlineKind, OutlineWords } from './outline';
 import './aiRewrite.css';
@@ -148,17 +149,15 @@ export function AiRewrite({ script, text, caret, model, target, words, onLockCha
     setBusySince(Date.now());
     setNow(Date.now());
     try {
-      const res = await fetch(`/api/comics/scripts/${script}/rewrite`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
-        body: JSON.stringify({
+      const body = await api.post<RewriteResult>(`/api/comics/scripts/${script}/rewrite`, {
+        signal: ctl.signal,
+        json: {
           text, start: b.start, end: b.end, action: chosen,
           instruction: instruction.trim() || undefined,
           ...(chosen === 'draft_uncut' ? { remove_todo: removeTodo } : {}),
-        }),
+        },
       });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(typeof body.detail === 'string' ? body.detail : `HTTP ${res.status}`);
-      if (!ctl.signal.aborted) setResult(body as RewriteResult);
+      if (!ctl.signal.aborted) setResult(body);
     } catch (e) {
       if (!ctl.signal.aborted) { setError((e as Error).message); setRan(null); }
     } finally {
