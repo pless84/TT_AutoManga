@@ -1,6 +1,6 @@
 import { FiArrowLeft, FiArrowRight } from 'react-icons/fi';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
 import type { Panel, Project } from '../../types';
 import type { StepId, WizardState, LibraryCharacter } from './wizardLogic';
 
@@ -30,7 +30,7 @@ export function Nav({ back, next, nextLabel, nextTip, nextDisabled, busy, extra 
   busy: string | null; extra?: React.ReactNode;
 }) {
   const { t } = useTranslation();
-  const tip = useTips().wizard;
+  const tip = useWizardTips();
   return (
     <div className="wizard-nav" data-tour="wizard-nav">
       {back ? (

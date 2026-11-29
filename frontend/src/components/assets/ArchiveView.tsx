@@ -1,13 +1,13 @@
 import { FiImage, FiDownload, FiEdit2, FiLayers } from 'react-icons/fi';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useAssetsTips } from '../../i18n/tips/assets';
 import { api } from '../../api/client';
 import { ArchiveItem } from './ArchiveItem';
 import type { useArchive } from './useArchive';
 
 /** The archive view: groups and folders on the left, the open folder's images on the right. */
 export function ArchiveView({ archive }: { archive: ReturnType<typeof useArchive> }) {
-  const tip = useTips().assets;
+  const tip = useAssetsTips();
   const { t } = useTranslation();
   const {
     archiveImages, archiveFolders, folderSortBy, setFolderSortBy, currentFolder, setCurrentFolder,

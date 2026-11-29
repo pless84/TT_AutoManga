@@ -1,6 +1,8 @@
+import { tipsHook } from '../../hooks/useTips';
+
 // Tooltip text for the Showcase tab, keyed by control. Shown on hover/keyboard
 // focus by components/tooltip/TooltipLayer via a data-tip attribute.
-// `zh: typeof en` makes the compiler insist both languages have every key.
+// The Chinese text is in zh/showcase.ts (loaded with the zh translations).
 const en = {
   // comics list
   allComics: 'Back to the list of all comics',
@@ -56,54 +58,7 @@ const en = {
   startExport: 'Render every page in the background. Only one series export can run at a time.',
 };
 
-const zh: typeof en = {
-  allComics: '返回全部漫画',
-  viewComics: '显示所有漫画',
-  viewCollections: '显示系列：按集数归组的漫画',
-  pageNumbers: '从这里导出的 PDF 加上页码。第一页（封面）不编号。',
-  newComic: '新建一部空白漫画。想要引导式创作，请用“创作向导”。',
-  rating: '内容分级。“默认”跟随设置；“成人”只允许已知为成年人的角色出现成人内容。',
-  view: '逐页阅读这部漫画',
-  edit: '在编辑器中打开这部漫画（会替换编辑器中已打开的页面）',
-  exportPdf: '把这部漫画下载为 PDF',
-  delete: '永久删除这部漫画（会先确认）',
-  projectName: '新漫画的名称',
-  create: '创建空白漫画，并在其他页面中打开',
-  matureReveal: '显示这张封面，关闭此浏览器标签页前都保持可见。',
-  readerPrev: '上一页（← 键）',
-  readerNext: '下一页（→ 键）',
-  readerBack: '返回全部漫画',
-  readerEdit: '在编辑器中打开这部漫画进行修改',
-  newCollection: '新建系列：把多部漫画按集归组，一起阅读和导出成一本书',
-  autoGroup: '把名为“标题 — 第 1 集”这类的漫画自动归成系列。你手动改过的系列不受影响。',
-  openCollection: '打开这个系列，调整顺序、添加或导出各集',
-  allCollections: '返回全部系列',
-  addEpisodes: '把更多漫画添加到这个系列的末尾',
-  editCollection: '修改系列名称或简介',
-  exportCollection: '把所有集导出成一本书，可加封面和每集标题页',
-  deleteCollection: '删除这个系列，其中的漫画会保留。',
-  dismiss: '关闭这条消息',
-  collectionName: '系列名称，会显示在封面和标题页上',
-  collectionDescription: '可选的系列简介，打开系列时显示',
-  saveCollection: '保存系列名称和简介',
-  pickProject: '勾选以把这部漫画加入系列',
-  addPicked: '把勾选的漫画按集添加到系列末尾',
-  dragEpisode: '拖动调整集数顺序',
-  moveUp: '把这一集往前移一位',
-  moveDown: '把这一集往后移一位',
-  setCover: '用这一集的第一页作为系列封面的画面',
-  viewEpisode: '阅读这一集',
-  editEpisode: '在编辑器中打开这一集',
-  exportEpisode: '只把这一集下载为 PDF',
-  removeEpisode: '把这部漫画移出系列，漫画本身会保留。',
-  closeDialog: '关闭此对话框',
-  format: 'PDF：一个文件方便阅读。ZIP：每页一张 PNG 图片。也可以两者都要。',
-  scale: '分辨率：1 = 每页 600×900 像素，2 = 两倍。越高越清晰，但更慢、文件更大（0.5 到 8）。',
-  imageFormat: '紧凑：PDF 页面存为 JPEG（质量 85），看起来一样，体积约为十分之一。无损：保留每个像素（PNG），适合要求无损的印刷厂。ZIP 页面始终是 PNG。',
-  exportPageNumbers: '所有集连续编页码，封面不编号。',
-  titlePages: '在每集前加一页：系列名称、本集副标题和缩略图',
-  exportCover: '自动生成第 1 页：系列名称叠在所选封面页上',
-  startExport: '在后台渲染所有页面。同一时间只能导出一个系列。',
-};
+export default en;
 
-export default { en, zh };
+/** This file's tips in the current language. */
+export const useShowcaseTips = tipsHook('showcase', en);

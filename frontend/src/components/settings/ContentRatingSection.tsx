@@ -1,11 +1,11 @@
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useSettingsTips } from '../../i18n/tips/settings';
 import type { ContentRating } from '../../types';
 
 /** Settings → Content rating: the default rating (settings.content.defaultRating). */
 export function ContentRatingSection({ defaultRating, setDefaultRating }: { defaultRating: ContentRating; setDefaultRating: (v: ContentRating) => void }) {
   const { t } = useTranslation();
-  const tip = useTips().settings;
+  const tip = useSettingsTips();
 
   return (
     <div className="settings-section card">

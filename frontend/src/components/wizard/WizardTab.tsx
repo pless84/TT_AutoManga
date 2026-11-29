@@ -1,7 +1,7 @@
 import { FiCheck } from 'react-icons/fi';
 import { useProjectStore } from '../../store/projectStore';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
 import { DEFAULT_STATE, STEPS, maxReachableStep } from './wizardLogic';
 import './wizard.css';
 import { StoryStep } from './StoryStep';
@@ -15,7 +15,7 @@ import { useWizardData } from './useWizardData';
 export function WizardTab() {
   const { t } = useTranslation();
   const w = t.wizard;
-  const tip = useTips().wizard;
+  const tip = useWizardTips();
   const { setComposerProjectId, setActiveTab, settings } = useProjectStore();
 
   const { state, setState, update, project, setProject, error, setError, busy, refresh, library, goTo, run } = useWizardData();

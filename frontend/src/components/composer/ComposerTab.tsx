@@ -9,7 +9,7 @@ import {
 import { useComposerStore, TEMPLATES, hasUnsavedPages } from '../../store/composerStore';
 import { useProjectStore } from '../../store/projectStore';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useComposerTips } from '../../i18n/tips/composer';
 import { useExportScale } from '../../hooks/useExportScale';
 import { autosaveDelay, maxWaitMs } from './autosave';
 import { Canvas } from './Canvas';
@@ -176,7 +176,7 @@ const CONFLICT_MSG = "This project's pages were changed elsewhere (e.g. by a Com
 export function ComposerTab() {
   const { t } = useTranslation();
   const exportScale = useExportScale();
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   const language = useProjectStore(s => s.settings.language);
   const composerProjectId = useProjectStore(s => s.composerProjectId);
   const setComposerProjectId = useProjectStore(s => s.setComposerProjectId);

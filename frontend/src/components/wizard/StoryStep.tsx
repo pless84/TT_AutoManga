@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FiUpload, FiUser, FiEdit3 } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
 import { useStoryImport } from '../storyboard/useStoryImport';
 import { castNote } from './wizardLogic';
 import { CastSwap } from './CastSwap';
@@ -9,7 +9,7 @@ import { api } from '../../api/client';
 import { Nav, Tip, type StepProps, type WizardProject } from './wizardShared';
 
 export function StoryStep({ state, update, project, refresh, run, busy, goTo, w, library }: StepProps) {
-  const tip = useTips().wizard;
+  const tip = useWizardTips();
   const [name, setName] = useState(project?.name || '');
   const [existing, setExisting] = useState<{ id: string; name: string; stats: { panels: number } }[]>([]);
   useEffect(() => {

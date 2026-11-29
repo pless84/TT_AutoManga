@@ -1,6 +1,6 @@
 import { FiCheck, FiX } from 'react-icons/fi';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useSettingsTips } from '../../i18n/tips/settings';
 import type { SettingsSectionProps, SwarmUITestProps } from './useSettingsData';
 
 /** Settings → SwarmUI: address and connection test, presets, model, LoRAs, sampling. */
@@ -8,7 +8,7 @@ export function SwarmUISection({
   localSettings, setLocalSettings, isTestingSwarmUI, swarmUIStatus, testSwarmUIConnection,
 }: SettingsSectionProps & SwarmUITestProps) {
   const { t } = useTranslation();
-  const tip = useTips().settings;
+  const tip = useSettingsTips();
 
   return (
     <div className="settings-section card" data-tour="settings-swarmui">

@@ -2,14 +2,14 @@ import { useState, useMemo } from 'react';
 import { FiRefreshCw, FiZap, FiTag } from 'react-icons/fi';
 import { useProjectStore } from '../../store/projectStore';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useAssetsTips } from '../../i18n/tips/assets';
 import { useArchive } from './useArchive';
 import { usePanelGeneration } from './usePanelGeneration';
 import { ArchiveView } from './ArchiveView';
 import { GeneratedView } from './GeneratedView';
 
 export function AssetTab() {
-  const tip = useTips().assets;
+  const tip = useAssetsTips();
   const { panels, settings, promptMode, setPromptMode, generatingPanels } = useProjectStore();
   const { t } = useTranslation();
   const [viewMode, setViewMode] = useState<'generated' | 'archive'>('generated');

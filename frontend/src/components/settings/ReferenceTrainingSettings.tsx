@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation, fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useSettingsTips } from '../../i18n/tips/settings';
 import { api } from '../../api/client';
 
 /** settings.swarmui's IP-Adapter fields (character-sheet references). */
@@ -31,7 +31,7 @@ export function IpAdapterSection({ value, onChange }: {
 }) {
   const { t } = useTranslation();
   const s = t.settings;
-  const tip = useTips().settings;
+  const tip = useSettingsTips();
   const [presets, setPresets] = useState<string[] | null>(null);
 
   useEffect(() => {
@@ -109,7 +109,7 @@ export function TrainingSection({ value, onChange }: {
 }) {
   const { t } = useTranslation();
   const s = t.settings;
-  const tip = useTips().settings;
+  const tip = useSettingsTips();
   const tipKey = {
     host: tip.trainingHost, toolkitDir: tip.trainingToolkitDir, python: tip.trainingPython,
     baseModel: tip.trainingBaseModel, loraFolder: tip.trainingLoraFolder,

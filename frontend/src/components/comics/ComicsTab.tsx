@@ -15,7 +15,7 @@ import { usePoll } from '../../hooks/usePoll';
 import { api } from '../../api/client';
 import { comicFiles, postUpload, uploaded, uploadSummary, type UploadResult } from './comicsUpload';
 import { fill, useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useComicsTips } from '../../i18n/tips/comics';
 import type { Project } from '../../types';
 import './comics.css';
 
@@ -293,7 +293,7 @@ export function ComicsTab() {
   const toggleOutline = useCallback(() => setOutlineOpen(o => { writeStored(OUTLINE_OPEN_KEY, o ? '0' : '1'); return !o; }), []);
   const pickMode = useCallback((m: OutlineKind) => { setOutlineMode(m); writeStored(OUTLINE_MODE_KEY, m); }, []);
   const c = t.comics;
-  const tip = useTips().comics;
+  const tip = useComicsTips();
   const words: OutlineWords = useMemo(() => ({
     page: c.outlinePage, uncutPage: c.outlineUncutPage, noPlace: c.outlineNoPlace, panel: c.outlinePanel, scene: c.outlineScene,
   }), [c]);
@@ -304,6 +304,9 @@ export function ComicsTab() {
   const current = scripts.find(s => s.name === selected) || null;
   const running = run?.status === 'running';
   const runIsHere = run && run.script === selected;
+  // the log grows to thousands of lines during a run: scan it when it changes, not on every keystroke's render
+  const runLines = runIsHere ? run.lines : null;
+  const progress = useMemo(() => (runLines ? paintProgress(runLines) : null), [runLines]);
 
   const loadScripts = useCallback(async () => {
     try {
@@ -686,7 +689,6 @@ export function ComicsTab() {
     );
   }
 
-  const progress = runIsHere && run ? paintProgress(run.lines) : null;
   const shortcutHint = fill(c.aiShortcuts, { panel: SHORTCUTS.panel.label, scene: SHORTCUTS.scene.label });
   const projectId = (runIsHere && Boolean(run?.uncut) === uncut && run?.project_id)
     || (uncut ? current?.uncut_project_id : current?.project_id) || null;

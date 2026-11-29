@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FiImage } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
+import type { Tips } from '../../i18n/tips';
 import { STYLE_PRESETS, castFromPanels, guessPromptFormat, findInLibrary, libraryLook } from './wizardLogic';
 import { previewKey, previewPrompt, useStylePreviews, type PreviewState } from './stylePreviews';
 import { api } from '../../api/client';
@@ -10,7 +11,7 @@ import { Nav, Tip, type StepProps, type W } from './wizardShared';
 function StyleCard({ label, style, selected, onSelect, selectTip, keyOf, previews, canDraw, onDraw, w, tip, compact }: {
   label: string; style: string; selected: boolean; onSelect: () => void; selectTip: string;
   keyOf: (s: string) => string; previews: PreviewState; canDraw: boolean;
-  onDraw: (s: string) => void; w: W; tip: ReturnType<typeof useTips>['wizard']; compact?: boolean;
+  onDraw: (s: string) => void; w: W; tip: Tips['wizard']; compact?: boolean;
 }) {
   const key = keyOf(style);
   const url = previews.images[key];
@@ -37,7 +38,7 @@ function StyleCard({ label, style, selected, onSelect, selectTip, keyOf, preview
 }
 
 export function LookStep({ state, update, project, refresh, run, busy, goTo, w, panels, swarmModel, library }: StepProps & { swarmModel: string }) {
-  const tip = useTips().wizard;
+  const tip = useWizardTips();
   const cast = useMemo(() => castFromPanels(panels), [panels]);
   const [style, setStyle] = useState(project?.settings?.style || '');
   const [blocks, setBlocks] = useState<Record<string, string>>(() => {

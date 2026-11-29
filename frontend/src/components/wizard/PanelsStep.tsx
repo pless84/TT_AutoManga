@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { FiArrowUp, FiArrowDown, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useWizardTips } from '../../i18n/tips/wizard';
 import type { Panel } from '../../types';
 import { emptyScenes, movePanel, newPanel, parseNames, castSuggestions } from './wizardLogic';
 import { api } from '../../api/client';
@@ -10,7 +10,7 @@ import { Nav, Tip, type StepProps } from './wizardShared';
 const SHOTS = ['', 'wide', 'medium', 'close-up', 'extreme-close-up', 'splash'] as const;
 
 export function PanelsStep({ state, project, refresh, run, busy, goTo, w, panels: saved, library }: StepProps) {
-  const tip = useTips().wizard;
+  const tip = useWizardTips();
   const [list, setList] = useState<Panel[]>(() => (saved.length ? saved : [newPanel([])]));
   const [charText, setCharText] = useState<Record<string, string>>({});
 

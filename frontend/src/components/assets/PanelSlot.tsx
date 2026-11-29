@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FiUpload, FiRefreshCw, FiImage, FiCheck, FiX, FiAlertCircle, FiArchive } from 'react-icons/fi';
-import { useTips } from '../../hooks/useTips';
+import { useAssetsTips } from '../../i18n/tips/assets';
 import type { TranslationKeys } from '../../i18n';
 import type { ImageStatus } from './assetTypes';
 import { useImageAspectRatio } from './useImageAspectRatio';
@@ -21,7 +21,7 @@ export interface PanelSlotProps {
 }
 
 export function PanelSlot({ panelId, index, image, status, isGenerating, error, defaultAspectRatio, onUpload, onGenerate, onArchive, t }: PanelSlotProps) {
-  const tip = useTips().assets;
+  const tip = useAssetsTips();
   const [isUploading, setIsUploading] = useState(false);
   // Snap to the image's real ratio once it loads; fall back to the configured
   // default (matches the current SwarmUI width/height) for empty slots.

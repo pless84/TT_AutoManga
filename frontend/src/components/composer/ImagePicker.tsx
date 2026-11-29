@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { FiX, FiImage, FiUpload, FiFolder } from 'react-icons/fi';
 import { useTranslation } from '../../hooks/useTranslation';
-import { useTips } from '../../hooks/useTips';
+import { useComposerTips } from '../../i18n/tips/composer';
 import { useComposerStore } from '../../store/composerStore';
 import { api } from '../../api/client';
 
@@ -35,7 +35,7 @@ type ImageSource = 'panels' | 'archive';
 
 export function ImagePicker({ onSelect, onClose }: ImagePickerProps) {
   const { t } = useTranslation();
-  const tip = useTips().composer;
+  const tip = useComposerTips();
   const composerPages = useComposerStore(s => s.pages);
   const projectId = useComposerStore(s => s.projectId);
   const [uploading, setUploading] = useState(false);
