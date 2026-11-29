@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware, DEFAULT_EXCLUDED_CONTENT_TYPES
 from fastapi.responses import FileResponse, JSONResponse
 from urllib.parse import urlsplit
 from pathlib import Path
@@ -137,9 +138,15 @@ def _cleanup_orphan_assets() -> None:
              and _asset_created(asset_store.get(a) or {}) < cutoff]
     removed = asset_store.remove_many(stale)   # one index.json flush
 
+    # grid thumbnails (assets/thumbs, see services/thumbs.py) are not
+    # assets: drop the ones whose asset is gone, never count them as orphans
+    from .services import thumbs as thumbs_mod
+    thumbs_dir = thumbs_mod.thumbs_dir_for(ASSETS_DIR)
+    thumbs_removed = thumbs_mod.prune_thumbs(asset_store.ids(), thumbs_dir)
+
     # Legacy per-project dirs (pre-refactor uploads): same rule, same age gate.
     for item in ASSETS_DIR.iterdir():
-        if not item.is_dir():
+        if not item.is_dir() or item.resolve() == thumbs_dir.resolve():
             continue
         for pf in item.rglob("*"):
             if pf.is_file() and str(pf.resolve()) not in referenced_paths \
@@ -150,6 +157,8 @@ def _cleanup_orphan_assets() -> None:
 
     if removed > 0:
         logger.info("[Cleanup] Removed %d orphan asset file(s)", removed)
+    if thumbs_removed > 0:
+        logger.info("[Cleanup] Removed %d stale thumbnail(s)", thumbs_removed)
 
 
 def _maybe_cleanup_orphan_assets() -> None:
@@ -188,6 +197,8 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("could not resume the comics rewrite batch")
     yield
+    from .core.swarmui_client import swarm_client
+    await swarm_client.aclose()
 
 
 # No public /docs, /redoc or /openapi.json: the schema is served at
@@ -258,6 +269,17 @@ def _cross_origin(request: Request) -> bool:
     if origin_host and origin_host == request.headers.get("host", "").lower():
         return False
     return not (auth_core.is_local(request) and origin_name in _LOOPBACK_NAMES)
+
+
+# gzip JSON, JS, CSS and HTML (the project list, the bundle). Already
+# compressed bodies (PNG/JPEG/WebP images, PDF and ZIP exports) and SSE pass
+# through untouched. Added before auth_gate, so it sits INSIDE the gate and
+# sees the handlers' own responses: the gate (a BaseHTTPMiddleware) re-streams
+# every body in chunks, which would defeat minimum_size from outside.
+app.add_middleware(
+    GZipMiddleware, minimum_size=1024,
+    exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES + (
+        "application/pdf", "application/octet-stream", "application/x-zip-compressed"))
 
 
 @app.middleware("http")
@@ -334,14 +356,32 @@ frontend_dir = BASE_DIR / "frontend" / "dist"
 frontend_root = frontend_dir.resolve()  # containment anchor for the catch-all
 
 
+# Vite content-hashes every file under dist/assets, so a cached copy is
+# never stale; index.html (which names the current hashes) is revalidated on
+# every load, so a deploy shows up on the next reload.
+_IMMUTABLE = "public, max-age=31536000, immutable"
+_NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class HashedStaticFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = _IMMUTABLE
+        return response
+
+
 if frontend_dir.exists():
-    app.mount("/assets", StaticFiles(directory=str(frontend_dir / "assets")), name="assets")
+    app.mount("/assets", HashedStaticFiles(directory=str(frontend_dir / "assets")), name="assets")
+
+
+def _index_html() -> FileResponse:
+    return FileResponse(str(frontend_dir / "index.html"), headers=_NO_CACHE)
 
 
 @app.get("/")
 async def serve_frontend():
     if frontend_dir.exists():
-        return FileResponse(str(frontend_dir / "index.html"))
+        return _index_html()
     return {"error": "Frontend not found"}
 
 
@@ -353,8 +393,8 @@ async def serve_frontend_paths(path: str):
         file_path = (frontend_dir / path).resolve()
         if file_path.is_relative_to(frontend_root) \
                 and file_path.exists() and file_path.is_file():
-            return FileResponse(str(file_path))
-        return FileResponse(str(frontend_dir / "index.html"))
+            return FileResponse(str(file_path), headers=_NO_CACHE)
+        return _index_html()
     return {"error": "Frontend not found"}
 
 

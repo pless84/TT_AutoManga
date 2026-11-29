@@ -4,6 +4,7 @@ import { useTranslation } from '../../hooks/useTranslation';
 import { useComposerTips } from '../../i18n/tips/composer';
 import { useComposerStore } from '../../store/composerStore';
 import { api } from '../../api/client';
+import { thumbUrl } from '../../api/thumbs';
 
 interface ImagePickerProps {
   onSelect: (src: string) => void;
@@ -154,7 +155,7 @@ export function ImagePicker({ onSelect, onClose }: ImagePickerProps) {
               onClick={() => onSelect(src)}
               title={name || 'Image'}
             >
-              <img src={src} alt={name || ''} />
+              <img src={thumbUrl(src, 256)} alt={name || ''} loading="lazy" decoding="async" />
             </div>
           );
         })}

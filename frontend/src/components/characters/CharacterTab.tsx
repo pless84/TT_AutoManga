@@ -8,6 +8,7 @@ import { TrainingPanel } from './TrainingPanel';
 import { uploadSheet, isInlineImage } from './sheetAsset';
 import { parseAge } from './age';
 import { api, errorMessage } from '../../api/client';
+import { thumbUrl } from '../../api/thumbs';
 
 // shape returned by GET /api/character-templates
 interface CharacterTemplateMeta {
@@ -350,7 +351,7 @@ export function CharacterTab() {
             >
               <div className="flex items-center gap-sm">
                 {char.image ? (
-                  <img src={char.image} alt={char.name} style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover' }} />
+                  <img src={thumbUrl(char.image, 128)} alt={char.name} loading="lazy" decoding="async" style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover' }} />
                 ) : (
                   <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--bg-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <FiUser size={20} />
@@ -538,8 +539,9 @@ export function CharacterTab() {
                 <div style={{ flexShrink: 0 }}>
                   {selectedChar.image ? (
                     <img
-                      src={selectedChar.image}
+                      src={thumbUrl(selectedChar.image, 512)}
                       alt={selectedChar.name}
+                      loading="lazy" decoding="async"
                       style={{ width: '220px', height: '352px', objectFit: 'cover', borderRadius: '8px', display: 'block' }}
                     />
                   ) : (

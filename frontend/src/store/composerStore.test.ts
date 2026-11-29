@@ -144,4 +144,40 @@ describe('composerStore savePages', () => {
     // nothing changed since: the next autosave is skipped
     await expect(useComposerStore.getState().savePages()).resolves.toBe('skipped');
   });
+
+  it('sends only the changed pages plus the order', async () => {
+    load([page('p1', [box('a')]), page('p2', [box('b')]), page('p3', [box('c')])], 'proj-diff');
+    useComposerStore.getState().commit();
+    useComposerStore.getState().updateElement('a', { x: 50 });   // page p1 (current)
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ success: true, base: 'base-2' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(useComposerStore.getState().savePages()).resolves.toBe('saved');
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.pages).toBeUndefined();
+    expect(body.changed.map((p: ComposerPage) => p.id)).toEqual(['p1']);
+    expect(body.changed[0].elements[0].x).toBe(50);
+    expect(body.order).toEqual(['p1', 'p2', 'p3']);
+    expect(body.base).toBe('base-1');
+
+    // a deleted page is just missing from the order; nothing else changed
+    useComposerStore.setState(st => ({ pages: st.pages.filter(p => p.id !== 'p2') }));
+    await expect(useComposerStore.getState().savePages()).resolves.toBe('saved');
+    const body2 = JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string);
+    expect(body2.changed).toEqual([]);
+    expect(body2.order).toEqual(['p1', 'p3']);
+    expect(body2.base).toBe('base-2');
+  });
+
+  it('sends every page when forced', async () => {
+    load([page('p1', [box('a')]), page('p2', [box('b')])], 'proj-force');
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ success: true, base: 'b' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(useComposerStore.getState().savePages({ force: true })).resolves.toBe('saved');
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.pages.map((p: ComposerPage) => p.id)).toEqual(['p1', 'p2']);
+    expect(body.order).toBeUndefined();
+  });
 });

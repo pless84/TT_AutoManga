@@ -217,6 +217,28 @@ Images are stored as files (`data/assets/<id>.png`) and referenced by URL
 (`panel.image`, `element.src`, `element.originalSrc`). Legacy data URLs are
 silently converted on save.
 
+UI endpoints agents may meet (`backend/api/project.py`, `assets.py`):
+
+- `GET /api/projects/` lists **summaries**, newest first: `{id, name,
+  createdAt, updatedAt, contentRating ("sfw"|"mature"|"" = unset), comicScript,
+  pageCount, panelCount, cover}` (`cover` = first image of the first page, the
+  same value the legacy `GET /api/projects/covers` map gives). The full
+  project is `GET /api/projects/load/{id}` (or `/api/agent/projects/{id}`).
+- `PUT /api/projects/{id}/composer-pages` takes either `{pages, base}` (every
+  page) or `{changed, order, base}` (the Composer autosave: only changed or
+  added pages, plus every page id in the new order; a stored page missing
+  from `order` is deleted). `base` (the `pagesBase` from the last load or
+  save; `null` = force) must match the stored pages, else 409 `{detail,
+  base}`; an `order` naming a page the server lacks is also a 409. Returns
+  `{success, base, updatedAt}`.
+- `GET /api/assets/file/{id}?w=128|256|512` and
+  `/api/archive/images/{id}/serve?w=…` serve a WebP thumbnail (made once
+  into `data/assets/thumbs/`, never upscaled, alpha kept; other widths 400).
+  Use the full URL (no `w`) for anything you render or export.
+- Caching: asset/archive images (`private`, they sit behind the login gate)
+  and the hashed `/assets/*` bundle files (`public`) are `immutable`; `index.html` is `no-cache`. JSON/JS/CSS/HTML over 1 KB is
+  gzipped when the client asks; images, PDF and ZIP never are.
+
 Machine-readable schema of the endpoints: `GET http://127.0.0.1:5180/api/openapi.json`
 (behind the login gate; local callers pass).
 

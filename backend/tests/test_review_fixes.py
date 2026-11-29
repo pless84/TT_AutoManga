@@ -306,7 +306,7 @@ def test_swarm_request_address_is_one_shot(client, settings_tmp, monkeypatch):
         async def __aexit__(self, *a):
             return False
 
-        async def post(self, url, json=None):
+        async def post(self, url, json=None, **kw):
             seen.append(url)
             if url.endswith("GetNewSession"):
                 return FakeResp({"session_id": "s"})

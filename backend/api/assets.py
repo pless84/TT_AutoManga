@@ -8,7 +8,7 @@ from typing import Optional, Dict, Any, List
 from ..core.swarmui_client import swarm_client
 from ..core.config import settings
 from ..storage.asset_store import asset_store
-from ..services import generation
+from ..services import generation, thumbs
 from ..services.generation import bind_panel_image
 
 logger = logging.getLogger(__name__)
@@ -42,18 +42,29 @@ class UploadRequest(BaseModel):
     panel_id: str
 
 
+IMMUTABLE = {"Cache-Control": "private, max-age=31536000, immutable"}  # behind the login gate: never in shared caches
+
+
 @router.get("/file/{asset_id}")
-async def get_asset_file(asset_id: str):
+async def get_asset_file(asset_id: str, w: Optional[int] = None):
+    """An asset's image; ``?w=128|256|512`` serves a WebP thumbnail of it
+    (made once, never upscaled, alpha kept) for image grids."""
+    w = thumbs.check_width(w)
     path = asset_store.path_for(asset_id)
     if path is None:
         raise HTTPException(status_code=404, detail="Asset not found")
+    if w is not None:
+        thumb = await asyncio.to_thread(thumbs.get_thumb, path, asset_id, w,
+                                        thumbs.thumbs_dir_for(asset_store.root))
+        if thumb is not None:
+            return FileResponse(str(thumb), media_type="image/webp", headers=IMMUTABLE)
     suffix = path.suffix.lstrip(".").lower()
     media = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
              "webp": "image/webp"}.get(suffix, "application/octet-stream")
     return FileResponse(
         str(path),
         media_type=media,
-        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        headers=IMMUTABLE,
     )
 
 

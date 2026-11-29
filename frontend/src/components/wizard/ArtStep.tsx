@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FiImage, FiRefreshCw, FiZap } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
 import { useWizardTips } from '../../i18n/tips/wizard';
@@ -6,6 +6,7 @@ import { usePoll } from '../../hooks/usePoll';
 import type { Panel } from '../../types';
 import { promptForPanel, isComicsConversion } from './wizardLogic';
 import { api } from '../../api/client';
+import { thumbUrl } from '../../api/thumbs';
 import { Nav, Tip, type StepProps } from './wizardShared';
 
 type JobSnap = { status: string; total: number; done: number; items: { panel_id: string; status: string; error?: string }[] };
@@ -15,6 +16,8 @@ export function ArtStep({ state, project, refresh, run, busy, goTo, w, panels }:
   const [swarm, setSwarm] = useState<'checking' | 'ok' | 'down'>('checking');
   const [job, setJob] = useState<JobSnap | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  // the job's done count when the project was last reloaded
+  const refreshedAt = useRef(-1);
 
   useEffect(() => {
     api.get<{ connected: boolean }>('/api/assets/swarmui/test')
@@ -22,13 +25,17 @@ export function ArtStep({ state, project, refresh, run, busy, goTo, w, panels }:
       .catch(() => setSwarm('down'));
   }, []);
 
-  // follow the batch job every 2.5 s (from its start) until it is done
+  // follow the batch job every 2.5 s (from its start) until it is done;
+  // reload the project only when another panel finished, not every poll
   usePoll(async (signal) => {
     try {
       const snap = await api.get<JobSnap>(`/api/agent/jobs/${jobId}`);
       if (signal.aborted) return;
       setJob(snap);
-      await refresh(state.projectId);
+      if (snap.done !== refreshedAt.current) {
+        refreshedAt.current = snap.done;
+        await refresh(state.projectId);
+      }
       if (snap.status === 'done') setJobId(null);
     } catch {
       if (!signal.aborted) setJobId(null);   // server restarted: the job table is gone
@@ -52,6 +59,7 @@ export function ArtStep({ state, project, refresh, run, busy, goTo, w, panels }:
       },
     });
     setJob(null);
+    refreshedAt.current = -1;
     setJobId(res.job_id);
   });
 
@@ -87,7 +95,7 @@ export function ArtStep({ state, project, refresh, run, busy, goTo, w, panels }:
           return (
             <figure key={p.id} className="wizard-art">
               <div className="wizard-art-img">
-                {p.image ? <img src={p.image} alt={p.scene} /> : <FiImage size={28} />}
+                {p.image ? <img src={thumbUrl(p.image, 512)} alt={p.scene} loading="lazy" decoding="async" /> : <FiImage size={28} />}
                 {working && <div className="wizard-art-overlay"><span className="loading-spinner" /></div>}
               </div>
               <figcaption>

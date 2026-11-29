@@ -4,6 +4,7 @@ import { useTranslation, fill } from '../../hooks/useTranslation';
 import { useWizardTips } from '../../i18n/tips/wizard';
 import { findInLibrary, parseNames, type LibraryCharacter } from './wizardLogic';
 import { storyNames, swapNames } from './swapLogic';
+import { thumbUrl } from '../../api/thumbs';
 
 /** Story step: replace the people in a pasted story with library characters. */
 export function CastSwap({ storyText, cast, library, disabled, onApply }: {
@@ -56,7 +57,7 @@ export function CastSwap({ storyText, cast, library, disabled, onApply }: {
             return (
               <label key={name} className="wizard-swap-row">
                 <span className="wizard-swap-from wizard-person">
-                  {own?.image ? <img src={own.image} alt="" /> : <FiUser size={14} />}
+                  {own?.image ? <img src={thumbUrl(own.image, 128)} alt="" loading="lazy" decoding="async" /> : <FiUser size={14} />}
                   {name}
                 </span>
                 <span aria-hidden className="text-muted">→</span>

@@ -5,6 +5,7 @@ import { useWizardTips } from '../../i18n/tips/wizard';
 import type { Panel } from '../../types';
 import { emptyScenes, movePanel, newPanel, parseNames, castSuggestions } from './wizardLogic';
 import { api } from '../../api/client';
+import { thumbUrl } from '../../api/thumbs';
 import { Nav, Tip, type StepProps } from './wizardShared';
 
 const SHOTS = ['', 'wide', 'medium', 'close-up', 'extreme-close-up', 'splash'] as const;
@@ -54,7 +55,7 @@ export function PanelsStep({ state, project, refresh, run, busy, goTo, w, panels
               </div>
             </div>
             <div className="wizard-panel-grid">
-              {p.image && <img className="wizard-panel-thumb" src={p.image} alt="" />}
+              {p.image && <img className="wizard-panel-thumb" src={thumbUrl(p.image, 256)} alt="" loading="lazy" decoding="async" />}
               <label className="wizard-field wizard-span">
                 <span>{w.panels.scene}</span>
                 <textarea className={`input textarea ${!p.scene.trim() ? 'is-missing' : ''}`} rows={2} value={p.scene}

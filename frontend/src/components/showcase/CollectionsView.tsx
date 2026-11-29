@@ -21,7 +21,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { fill, useTranslation } from '../../hooks/useTranslation';
 import { useShowcaseTips } from '../../i18n/tips/showcase';
-import type { Project } from '../../types';
+import type { ProjectSummary } from '../../types';
 import { CollectionExportDialog } from './CollectionExportDialog';
 import { MatureCover } from './MatureCover';
 import { addEpisodes, episodeTitle, moveItem } from './collectionUtils';
@@ -40,7 +40,7 @@ interface EpisodeActions {
 
 /** Showcase "Collections": series of projects (episodes), reorder, export. */
 export function CollectionsView({ projects, openId, onOpen, onView, onEdit, onExport, exportingId }: EpisodeActions & {
-  projects: Project[];
+  projects: ProjectSummary[];
   /** the open collection (kept by the Showcase across the reader) */
   openId: string | null;
   onOpen: (id: string | null) => void;
@@ -257,7 +257,7 @@ export function CollectionsView({ projects, openId, onOpen, onView, onEdit, onEx
                       />
                       <span className="collection-picker-name">{p.name}</span>
                       <span className="text-sm text-muted">
-                        {fill(t.showcase.pageCount, { n: p.composerPages?.length || 0 })}
+                        {fill(t.showcase.pageCount, { n: p.pageCount })}
                       </span>
                     </label>
                   ))}
