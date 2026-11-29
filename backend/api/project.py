@@ -19,9 +19,30 @@ class Project(BaseModel):
     composerPages: List[Dict[str, Any]] = []
 
 
+def project_summary(project: Dict[str, Any]) -> Dict[str, Any]:
+    """What the project lists (Showcase, collections picker) need: a few
+    hundred bytes instead of the full project (panels, pages, settings)."""
+    settings = project.get("settings") or {}
+    rating = str(settings.get("contentRating") or "").lower()
+    return {
+        "id": project.get("id"),
+        "name": project.get("name", ""),
+        "createdAt": project.get("createdAt"),
+        "updatedAt": project.get("updatedAt"),
+        # "" = the project sets none (the global default applies)
+        "contentRating": rating if rating in ("sfw", "mature") else "",
+        "comicScript": project.get("comicScript"),
+        "pageCount": len(project.get("composerPages") or []),
+        "panelCount": len(project.get("panels") or []),
+        "cover": project_cover_src(project),
+    }
+
+
 @router.get("/")
 def list_projects():
-    return {"projects": storage.list_projects()}
+    """Project summaries, newest first (``GET /api/projects/load/{id}`` has
+    the full project)."""
+    return {"projects": [project_summary(p) for p in storage.list_projects()]}
 
 
 @router.post("/save")
@@ -62,32 +83,72 @@ def load_project(project_id: str):
 
 
 class ComposerPagesUpdate(BaseModel):
-    pages: List[Dict[str, Any]]
+    # full form: every page, in order (agents, MCP, older clients)
+    pages: Optional[List[Dict[str, Any]]] = None
+    # partial form (the Composer autosave): only the pages that changed or
+    # were added, plus every page id in the new order; a stored page missing
+    # from ``order`` is deleted, one listed but not sent is kept as stored
+    changed: Optional[List[Dict[str, Any]]] = None
+    order: Optional[List[str]] = None
     base: Optional[str] = None   # pagesBase the client last saw; None = force
 
 
+class _PagesConflict(Exception):
+    pass
+
+
+def _merge_partial(stored: List[Dict[str, Any]], changed: List[Dict[str, Any]],
+                   order: List[str]) -> List[Dict[str, Any]]:
+    """The full page list from a partial update (see ComposerPagesUpdate)."""
+    if len(set(order)) != len(order):
+        raise HTTPException(status_code=400, detail="order has duplicate page ids")
+    by_id = {p.get("id"): p for p in stored if isinstance(p, dict)}
+    sent: Dict[str, Dict[str, Any]] = {}
+    for page in changed:
+        pid = page.get("id") if isinstance(page, dict) else None
+        if not isinstance(pid, str) or not pid:
+            raise HTTPException(status_code=400, detail="every changed page needs an id")
+        if pid not in order:
+            raise HTTPException(status_code=400,
+                                detail=f"changed page {pid!r} is not in order")
+        sent[pid] = page
+    pages = []
+    for pid in order:
+        page = sent.get(pid) or by_id.get(pid)
+        if page is None:
+            # the client thinks the server has a page it does not have
+            raise _PagesConflict(pid)
+        pages.append(page)
+    return pages
+
+
 @router.put("/{project_id}/composer-pages")
-@locked_project
 def put_composer_pages(project_id: str, req: ComposerPagesUpdate):
     """Composer autosave: replace ONLY composerPages, with optimistic
     concurrency. ``base`` is the pagesBase from the last load/save; if the
     stored pages changed since (agent API, another tab) the write is
-    refused with 409 instead of silently clobbering them.
-
-    No await between load and save, so the check-and-write is atomic with
-    respect to other request handlers on the event loop."""
-    project = storage.load_project(project_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-    current = pages_base(project)
-    if req.base is not None and req.base != current:
+    refused with 409 instead of silently clobbering them. Takes either
+    ``pages`` (all of them) or ``changed`` + ``order`` (see
+    ComposerPagesUpdate); the returned base is that of the full list."""
+    full = req.pages is not None
+    if full == (req.order is not None):
+        raise HTTPException(status_code=400,
+                            detail="send either pages, or changed and order")
+    try:
+        with storage.edit_project(project_id) as project:
+            current = pages_base(project)
+            if req.base is not None and req.base != current:
+                raise _PagesConflict(current)
+            pages = req.pages if full else _merge_partial(
+                project.get("composerPages") or [], req.changed or [], req.order or [])
+            sanitize_pages(pages)       # tailTip into the renderer's range
+            project["composerPages"] = pages
+    except _PagesConflict:
+        stored = storage.load_project(project_id)
         return JSONResponse(status_code=409, content={
-            "detail": "pages changed elsewhere", "base": current})
-    sanitize_pages(req.pages)       # tailTip into the renderer's range
-    project["composerPages"] = req.pages
-    saved = storage.save_project(project)
-    return {"success": True, "base": pages_base(saved),
-            "updatedAt": saved.get("updatedAt")}
+            "detail": "pages changed elsewhere", "base": pages_base(stored)})
+    return {"success": True, "base": pages_base(project),
+            "updatedAt": project.get("updatedAt")}
 
 
 def project_cover_src(project: Dict[str, Any], page_id: Optional[str] = None) -> Optional[str]:
@@ -105,6 +166,7 @@ def project_cover_src(project: Dict[str, Any], page_id: Optional[str] = None) ->
 
 @router.get("/covers")
 def list_project_covers():
+    """Legacy: {id: cover src}. The project list carries ``cover`` now."""
     covers = {}
     for proj in storage.list_projects():
         src = project_cover_src(proj)

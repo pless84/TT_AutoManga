@@ -6,6 +6,7 @@ import { useStoryImport } from '../storyboard/useStoryImport';
 import { castNote } from './wizardLogic';
 import { CastSwap } from './CastSwap';
 import { api } from '../../api/client';
+import { thumbUrl } from '../../api/thumbs';
 import { Nav, Tip, type StepProps, type WizardProject } from './wizardShared';
 
 export function StoryStep({ state, update, project, refresh, run, busy, goTo, w, library }: StepProps) {
@@ -96,7 +97,7 @@ export function StoryStep({ state, update, project, refresh, run, busy, goTo, w,
                   onClick={() => update({ cast: on
                     ? state.cast.filter(n => n.toLowerCase() !== c.name.trim().toLowerCase())
                     : [...state.cast, c.name.trim()] })}>
-                  {c.image ? <img src={c.image} alt="" /> : <FiUser size={14} />}
+                  {c.image ? <img src={thumbUrl(c.image, 128)} alt="" loading="lazy" decoding="async" /> : <FiUser size={14} />}
                   {c.name}
                 </button>
               );

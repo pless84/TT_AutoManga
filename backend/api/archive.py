@@ -11,8 +11,10 @@ import uuid
 import base64
 import zipfile
 import io
+import asyncio
 
 from ..core.config import DATA_DIR, _backup_corrupt, atomic_write_json
+from ..services import thumbs
 
 router = APIRouter(prefix="/api/archive", tags=["archive"])
 
@@ -22,6 +24,13 @@ ARCHIVE_DIR = DATA_DIR / "archive"
 ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
 METADATA_FILE = ARCHIVE_DIR / "metadata.json"
 ARCHIVE_ROOT = ARCHIVE_DIR.resolve()
+_IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
+
+
+def _thumbs_dir() -> Path:
+    """Archive thumbs live with the asset thumbs (DATA_DIR/assets/thumbs,
+    as ``archive-<id>_<w>.webp``); ARCHIVE_DIR is DATA_DIR/archive."""
+    return thumbs.thumbs_dir_for(ARCHIVE_DIR.parent / "assets")
 
 # Folder ids become directory names under data/archive — same rule as
 # project ids, so ids can never traverse out of the archive.
@@ -181,6 +190,9 @@ async def delete_folder(folder_id: str):
     if not folder:
         raise HTTPException(status_code=404, detail="Folder not found")
     metadata.folders = [f for f in metadata.folders if f.id != folder_id]
+    for img in metadata.images:
+        if img.folder_id == folder_id:
+            thumbs.remove_thumbs(f"archive-{img.id}", _thumbs_dir())
     metadata.images = [img for img in metadata.images if img.folder_id != folder_id]
     save_metadata(metadata)
     folder_path = ARCHIVE_DIR / folder_id
@@ -278,19 +290,29 @@ async def delete_image(image_id: str):
         logger.warning("archive image %s points outside the archive (%s); "
                        "removing metadata entry only", image_id, image.path)
 
+    thumbs.remove_thumbs(f"archive-{image_id}", _thumbs_dir())
     metadata.images = [img for img in metadata.images if img.id != image_id]
     save_metadata(metadata)
     return {"success": True}
 
 
 @router.get("/images/{image_id}/serve")
-async def serve_image(image_id: str):
+async def serve_image(image_id: str, w: Optional[int] = None):
+    """An archive image; ``?w=128|256|512`` serves a WebP thumbnail.
+    Archive files never change under their id (an upload gets a new id),
+    so both are cached as immutable."""
+    w = thumbs.check_width(w)
     metadata = load_metadata()
     image = next((img for img in metadata.images if img.id == image_id), None)
     if not image:
         raise HTTPException(status_code=404, detail="Image not found")
-
-    return FileResponse(_archive_file(image.path))
+    path = _archive_file(image.path)
+    if w is not None and path.is_file():
+        thumb = await asyncio.to_thread(thumbs.get_thumb, path, f"archive-{image_id}", w,
+                                        _thumbs_dir())
+        if thumb is not None:
+            return FileResponse(str(thumb), media_type="image/webp", headers=_IMMUTABLE)
+    return FileResponse(path, headers=_IMMUTABLE)
 
 
 @router.get("/folders/{folder_id}/download")

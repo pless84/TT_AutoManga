@@ -1,6 +1,8 @@
+import asyncio
 import ipaddress
 import socket
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 import httpx
@@ -8,6 +10,9 @@ from typing import Optional, Dict, Any, List
 from ..core.config import settings, LoraConfig
 
 MAX_ONE_SHOT_SESSIONS = 3     # sessions kept for per-request address overrides
+# open HTTP clients (connection pools) kept: the configured address plus
+# recent one-shot overrides
+MAX_HTTP_CLIENTS = MAX_ONE_SHOT_SESSIONS + 1
 
 
 def _normalize_address(address: str) -> str:
@@ -62,6 +67,59 @@ class SwarmUIClient:
 
     def __init__(self):
         self._sessions: Dict[str, str] = OrderedDict()
+        # base URL -> (event loop, AsyncClient): one keep-alive pool per
+        # SwarmUI server instead of a new client (TCP connect) per call.
+        # Timeouts are per request, so the pool is shared by all of them.
+        self._http_clients: "OrderedDict[str, tuple]" = OrderedDict()
+
+    @asynccontextmanager
+    async def _http(self, base: str):
+        """The shared httpx client for ``base`` (not closed on exit). A
+        client belongs to the event loop it was made on; a new loop (tests
+        running asyncio.run per case) gets a new one."""
+        loop = asyncio.get_running_loop()
+        factory = httpx.AsyncClient        # looked up per call: tests patch it
+        hit = self._http_clients.get(base)
+        if hit is not None and hit[0] is loop and hit[2] is factory \
+                and not getattr(hit[1], "is_closed", False):
+            self._http_clients.move_to_end(base)
+            yield hit[1]
+            return
+        client = factory(follow_redirects=True, timeout=30.0)
+        self._http_clients[base] = (loop, client, factory)
+        self._http_clients.move_to_end(base)
+        if hit is not None and hit[0] is loop:
+            await self._close(hit[1])
+        keep = self.address
+        while len(self._http_clients) > MAX_HTTP_CLIENTS:
+            old = next((b for b in self._http_clients if b not in (keep, base)), None)
+            if old is None:
+                break
+            old_loop, old_client, _ = self._http_clients.pop(old)
+            if old_loop is loop:
+                await self._close(old_client)
+        yield client
+
+    @staticmethod
+    async def _close(client) -> None:
+        close = getattr(client, "aclose", None)
+        if close is None:
+            return
+        try:
+            await close()
+        except Exception:
+            pass
+
+    async def aclose(self) -> None:
+        """Close every pooled client of the running loop (app shutdown)."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        clients, self._http_clients = self._http_clients, OrderedDict()
+        for owner, client, _ in clients.values():
+            if owner is loop:
+                await self._close(client)
 
     def _remember(self, base: str, session_id: str) -> None:
         """Store a session: the configured address always, plus at most
@@ -92,10 +150,10 @@ class SwarmUIClient:
         base = self._base(address)
         for attempt in range(3):
             try:
-                async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+                async with self._http(base) as client:
                     response = await client.post(
                         f"{base}/API/GetNewSession",
-                        json={}
+                        json={}, timeout=10.0,
                     )
                     if response.status_code == 200:
                         data = response.json()
@@ -127,10 +185,10 @@ class SwarmUIClient:
     async def check_connection(self) -> Dict[str, Any]:
         base = self.address
         try:
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+            async with self._http(base) as client:
                 response = await client.post(
                     f"{base}/API/GetNewSession",
-                    json={}
+                    json={}, timeout=10.0,
                 )
                 if response.status_code == 200:
                     data = response.json()
@@ -145,7 +203,7 @@ class SwarmUIClient:
         if not await self.ensure_session(base):
             return []
         try:
-            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            async with self._http(base) as client:
                 response = await client.post(
                     f"{base}/API/GenerateText2Image",
                     json={
@@ -154,7 +212,8 @@ class SwarmUIClient:
                         "prompt": "",
                         "model": "",
                         "get_models": True
-                    }
+                    },
+                    timeout=30.0,
                 )
                 if response.status_code == 200:
                     data = response.json()
@@ -171,11 +230,12 @@ class SwarmUIClient:
         if not await self.ensure_session(base):
             return []
         try:
-            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            async with self._http(base) as client:
                 response = await client.post(
                     f"{base}/API/ListModels",
                     json={"session_id": self._sessions.get(base, ""), "path": "", "depth": 3,
                           "subtype": subtype},
+                    timeout=30.0,
                 )
                 if response.status_code != 200:
                     return []
@@ -201,16 +261,16 @@ class SwarmUIClient:
         if not await self.ensure_session(base):
             return out
         try:
-            async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+            async with self._http(base) as client:
                 sid = self._sessions.get(base, "")
-                backends = (await client.post(f"{base}/API/ListBackends", json={"session_id": sid})).json()
+                backends = (await client.post(f"{base}/API/ListBackends", json={"session_id": sid}, timeout=15.0)).json()
                 if isinstance(backends, dict) and backends.get("error_id") == "invalid_session_id" and _retry:
                     self._sessions.pop(base, None)
                     return await self.ipadapter_features(_retry=False)
                 out["ipadapter"] = any("ipadapter" in (b.get("features") or [])
                                        for b in (backends.values() if isinstance(backends, dict) else [])
                                        if isinstance(b, dict) and b.get("status") == "running")
-                params = (await client.post(f"{base}/API/ListT2IParams", json={"session_id": sid})).json()
+                params = (await client.post(f"{base}/API/ListT2IParams", json={"session_id": sid}, timeout=15.0)).json()
                 for p in params.get("list") or []:
                     if p.get("id") == "useipadapter":
                         out["presets"] = [v for v in (p.get("values") or []) if v and v != "None"]
@@ -301,7 +361,7 @@ class SwarmUIClient:
             payload["sampler"] = sampler_name
 
         try:
-            async with httpx.AsyncClient(timeout=300.0, follow_redirects=True) as client:
+            async with self._http(base) as client:
                 # One replay on session expiry: the SAME payload (including
                 # initimage / removebackground) is re-sent with a fresh
                 # session id — never degraded to a plain text2image call.
@@ -310,7 +370,7 @@ class SwarmUIClient:
                     payload["session_id"] = self._sessions.get(base, "")
                     response = await client.post(
                         f"{base}/API/GenerateText2Image",
-                        json=payload
+                        json=payload, timeout=300.0,
                     )
                     if response.status_code != 200:
                         return {"success": False, "error": f"HTTP {response.status_code}: {response.text}"}
@@ -340,9 +400,9 @@ class SwarmUIClient:
                             "path": image_path[:100] + "..." if len(image_path) > 100 else image_path
                         }
 
-                    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as img_client:
+                    async with self._http(base) as img_client:
                         img_response = await img_client.get(
-                            f"{base}/{image_path}"
+                            f"{base}/{image_path}", timeout=30.0,
                         )
                         if img_response.status_code == 200:
                             import base64

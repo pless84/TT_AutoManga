@@ -5,6 +5,7 @@ import { useTips } from '../../hooks/useTips';
 import { STYLE_PRESETS, castFromPanels, guessPromptFormat, findInLibrary, libraryLook } from './wizardLogic';
 import { previewKey, previewPrompt, useStylePreviews, type PreviewState } from './stylePreviews';
 import { api } from '../../api/client';
+import { thumbUrl } from '../../api/thumbs';
 import { Nav, Tip, type StepProps, type W } from './wizardShared';
 
 function StyleCard({ label, style, selected, onSelect, selectTip, keyOf, previews, canDraw, onDraw, w, tip, compact }: {
@@ -137,7 +138,7 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
               return (
                 <div key={n} className="wizard-cast-row">
                   <label className="wizard-field">
-                    <span className="badge">{lib?.image && <img src={lib.image} alt="" />}{n}</span>
+                    <span className="badge">{lib?.image && <img src={thumbUrl(lib.image, 128)} alt="" loading="lazy" decoding="async" />}{n}</span>
                     <input className="input" value={blocks[n] || ''}
                       placeholder={look ? `${w.look.fromLibrary}: ${look}` : w.look.appearancePlaceholder}
                       onChange={e => setBlocks(b => ({ ...b, [n]: e.target.value }))}

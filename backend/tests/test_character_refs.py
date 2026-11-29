@@ -168,7 +168,7 @@ def _fake_httpx(monkeypatch, posts, routes):
         async def __aexit__(self, *a):
             return False
 
-        async def post(self, url, json=None):
+        async def post(self, url, json=None, **kw):
             route = url.rsplit("/API/", 1)[-1]
             posts.append((route, dict(json or {})))
             return _Resp(routes[route](json) if callable(routes[route]) else routes[route])

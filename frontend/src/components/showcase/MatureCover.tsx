@@ -20,7 +20,7 @@ export function MatureCover({ id, src, alt, mature, interactive = true, placehol
   const hidden = mature && !revealed.has(id);
   return (
     <div className={`rated-cover${hidden ? ' rated-cover-hidden' : ''}`}>
-      <img src={src} alt={alt} loading="lazy" />
+      <img src={src} alt={alt} loading="lazy" decoding="async" />
       {hidden && (interactive ? (
         <button type="button" className="rated-cover-reveal" data-tip={tip.matureReveal}
           onClick={e => { e.stopPropagation(); revealMature(id); }}>

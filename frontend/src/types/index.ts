@@ -29,6 +29,21 @@ export interface Project {
   composerPages?: ComposerPage[];
 }
 
+/** One row of GET /api/projects/ (the full project: /api/projects/load/{id}). */
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  createdAt?: string | null;
+  updatedAt: string;
+  /** the project's own rating; "" = it sets none (the global default applies) */
+  contentRating: ContentRating | '';
+  comicScript?: string | null;
+  pageCount: number;
+  panelCount: number;
+  /** first image of the first page, if any */
+  cover?: string | null;
+}
+
 /** Content rating: "sfw" (default) or "mature" (adult fictional characters only;
     minors and characters of unknown age are always SFW). */
 export type ContentRating = 'sfw' | 'mature';

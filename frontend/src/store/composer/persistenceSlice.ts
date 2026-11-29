@@ -2,6 +2,7 @@ import type { StateCreator } from 'zustand';
 import { makePage } from './templates';
 import { api, ApiError } from '../../api/client';
 import type { ComposerSaveResult, ComposerStore } from './types';
+import type { ComposerPage } from '../../types';
 
 /** Bumped whenever a project's pages are loaded; in-flight saves check it. */
 let loadGeneration = 0;
@@ -9,6 +10,21 @@ let loadGeneration = 0;
 let loadSeq = 0;
 /** Saves run one after another (each needs the previous one's base). */
 let saveChain: Promise<ComposerSaveResult> = Promise.resolve('skipped');
+
+/** The autosave body: only the pages that changed or were added since the
+    last save (pages are immutable, so a changed page is a new object), plus
+    the full page order; deletions are the ids missing from it. Without a
+    saved state to diff against (or when forced) every page is sent. */
+export function composerSaveBody(pages: ComposerPage[], saved: ComposerPage[] | null,
+  base: string | null, force = false) {
+  if (!saved || force) return { pages, base };
+  const savedById = new Map(saved.map(p => [p.id, p]));
+  return {
+    changed: pages.filter(p => savedById.get(p.id) !== p),
+    order: pages.map(p => p.id),
+    base,
+  };
+}
 
 type PersistenceSlice = Pick<ComposerStore,
   'projectId' | 'projectName' | 'pagesBase' | '_savedPages' | 'saveConflict' | 'loadProjectPages'
@@ -68,7 +84,8 @@ export const createPersistenceSlice: StateCreator<ComposerStore, [], [], Persist
       try {
         // an error status is an answer here (409 = changed elsewhere); only a network failure throws
         const res = await api.put<{ success?: boolean; base?: unknown } | null>(
-          `/api/projects/${encodeURIComponent(projectId)}/composer-pages`, { json: { pages, base: pagesBase } },
+          `/api/projects/${encodeURIComponent(projectId)}/composer-pages`,
+          { json: composerSaveBody(pages, _savedPages, pagesBase, force) },
         ).then(data => ({ status: 200, data }), (e: unknown) => {
           if (e instanceof ApiError) return { status: e.status, data: null };
           throw e;

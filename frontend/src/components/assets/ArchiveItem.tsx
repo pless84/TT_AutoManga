@@ -2,6 +2,7 @@ import { useTips } from '../../hooks/useTips';
 import type { TranslationKeys } from '../../i18n';
 import type { ArchiveFolderMeta, ArchiveImageMeta } from './assetTypes';
 import { useImageAspectRatio } from './useImageAspectRatio';
+import { thumbUrl } from '../../api/thumbs';
 
 export interface ArchiveItemProps {
   img: ArchiveImageMeta;
@@ -22,8 +23,8 @@ export interface ArchiveItemProps {
  */
 export function ArchiveItem({ img, isSelected, isMoveMenuOpen, folders, onSelect, onDelete, onToggleMoveMenu, onMove, t }: ArchiveItemProps) {
   const tip = useTips().assets;
-  const src = `/api/archive/images/${img.id}/serve`;
-  const aspectRatio = useImageAspectRatio(src, '2 / 3');
+  const src = thumbUrl(`/api/archive/images/${img.id}/serve`, 512);
+  const { aspectRatio, onLoad } = useImageAspectRatio(src, '2 / 3');
   return (
     <div
       className={`archive-item card ${isSelected ? 'selected' : ''}`}
@@ -31,7 +32,7 @@ export function ArchiveItem({ img, isSelected, isMoveMenuOpen, folders, onSelect
       data-tip={tip.openImage}
     >
       <div className="archive-item-preview" style={{ aspectRatio }}>
-        <img src={src} alt={img.name} />
+        <img src={src} alt={img.name} loading="lazy" decoding="async" onLoad={onLoad} />
       </div>
       <div className="archive-item-info">
         <span className="archive-item-name">{img.name}</span>

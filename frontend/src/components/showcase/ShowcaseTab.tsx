@@ -5,11 +5,12 @@ import { useExportScale } from '../../hooks/useExportScale';
 import { fill, useTranslation } from '../../hooks/useTranslation';
 import { useTips } from '../../hooks/useTips';
 import { renderPageToImage } from '../composer/pageRenderer';
-import type { Project, ComposerPage, ContentRating } from '../../types';
+import type { Project, ProjectSummary, ComposerPage, ContentRating } from '../../types';
 import { CollectionsView } from './CollectionsView';
 import { MatureCover } from './MatureCover';
 import { effectiveRating } from './rating';
 import { api } from '../../api/client';
+import { thumbUrl } from '../../api/thumbs';
 import './collections.css';
 
 export function ShowcaseTab() {
@@ -17,14 +18,13 @@ export function ShowcaseTab() {
   const exportScale = useExportScale();
   const { t } = useTranslation();
   const tip = useTips().showcase;
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [mode, setMode] = useState<'browse' | 'viewing' | 'editing'>('browse');
   const [activeProject, setActiveProject] = useState<Project | null>(null);
   const [readerPage, setReaderPage] = useState(0);
   // only the latest project click may set the active project
   const loadSeqRef = useRef(0);
-  const [coverImages, setCoverImages] = useState<Record<string, string>>({});
   const [showNewModal, setShowNewModal] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
   // browse: every comic (as before) or the collections (series of episodes)
@@ -40,16 +40,17 @@ export function ShowcaseTab() {
   }, []);
 
   // a project's own rating ("" = the default), saved in its settings
-  const handleSetRating = async (project: Project, value: string) => {
+  const handleSetRating = async (project: ProjectSummary, value: string) => {
     const rating = value === 'mature' || value === 'sfw' ? value : '';
     const becomesMature = rating === 'mature' || (rating === '' && defaultRating === 'mature');
-    if (becomesMature && effectiveRating(project.settings, defaultRating) !== 'mature'
+    if (becomesMature && effectiveRating(project, defaultRating) !== 'mature'
         && !confirm(fill(t.showcase.ratingConfirm, { name: project.name }))) return;
     try {
       const data = await api.put<{ settings?: Partial<Project['settings']> }>(
         `/api/agent/projects/${encodeURIComponent(project.id)}/settings`, { json: { contentRating: rating } });
+      const own = String(data.settings?.contentRating ?? '');
       setProjects(prev => prev.map(p => (p.id === project.id
-        ? { ...p, settings: { ...(data.settings || {}) } as Project['settings'] } : p)));
+        ? { ...p, contentRating: own === 'mature' || own === 'sfw' ? own : '' } : p)));
     } catch (err) {
       alert(fill(t.showcase.requestFailed, { error: String(err) }));
     }
@@ -58,13 +59,10 @@ export function ShowcaseTab() {
   const loadProjects = async () => {
     setIsLoading(true);
     try {
-      const [projectsData, coversData] = await Promise.all([
-        api.get<{ projects?: Project[] }>('/api/projects/'),
-        api.get<{ covers?: Record<string, string> }>('/api/projects/covers'),
-      ]);
-      const projectList = projectsData.projects || [];
-      setProjects(projectList);
-      setCoverImages(prev => ({ ...prev, ...(coversData.covers || {}) }));
+      // summaries (id, name, rating, page count, cover): the full project
+      // is loaded only when one is opened
+      const data = await api.get<{ projects?: ProjectSummary[] }>('/api/projects/');
+      setProjects(data.projects || []);
     } catch (error) {
       console.error('Failed to load projects:', error);
     } finally {
@@ -96,17 +94,14 @@ export function ShowcaseTab() {
     }
   };
 
-  useEffect(() => {
-    loadProjects();
-  }, []);
-
-  const projectIds = JSON.stringify(projects.map(p => p.id));
+  // once on mount and on every return to the grid (an edit may have changed
+  // a project); creating or deleting one updates the list itself
   const reloadProjects = useEffectEvent(() => { loadProjects(); });
   useEffect(() => {
     if (mode === 'browse') {
       reloadProjects();
     }
-  }, [mode, projectIds]);
+  }, [mode]);
 
   const handleLoadProject = async (projectId: string, action: 'view' | 'edit' = 'view') => {
     const seq = ++loadSeqRef.current;
@@ -270,12 +265,12 @@ export function ShowcaseTab() {
       ) : mode === 'browse' ? (
         <div className="projects-grid" data-tour="showcase-grid">
           {projects.map(project => {
-            const mature = effectiveRating(project.settings, defaultRating) === 'mature';
-            const own = project.settings?.contentRating;
+            const mature = effectiveRating(project, defaultRating) === 'mature';
+            const own = project.contentRating;
             return (
             <div key={project.id} className="project-card card">
               <div className="project-cover">
-                <MatureCover id={project.id} src={coverImages[project.id]} alt={project.name} mature={mature}
+                <MatureCover id={project.id} src={project.cover ? thumbUrl(project.cover, 512) : null} alt={project.name} mature={mature}
                   placeholder={<div className="cover-placeholder"><FiGrid size={24} /></div>} />
               </div>
               <div className="project-info">
@@ -284,7 +279,7 @@ export function ShowcaseTab() {
                   {mature && <span className="mature-badge">{t.showcase.matureBadge}</span>}
                 </h4>
                 <p className="text-sm text-muted">
-                  {project.composerPages?.length || 0} pages • {new Date(project.updatedAt).toLocaleDateString()}
+                  {project.pageCount} pages • {new Date(project.updatedAt).toLocaleDateString()}
                 </p>
                 <select
                   className="input select rating-select"

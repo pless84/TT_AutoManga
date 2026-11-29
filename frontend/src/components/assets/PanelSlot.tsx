@@ -4,6 +4,7 @@ import { useTips } from '../../hooks/useTips';
 import type { TranslationKeys } from '../../i18n';
 import type { ImageStatus } from './assetTypes';
 import { useImageAspectRatio } from './useImageAspectRatio';
+import { thumbUrl } from '../../api/thumbs';
 
 export interface PanelSlotProps {
   panelId: string;
@@ -25,7 +26,8 @@ export function PanelSlot({ panelId, index, image, status, isGenerating, error, 
   const [isUploading, setIsUploading] = useState(false);
   // Snap to the image's real ratio once it loads; fall back to the configured
   // default (matches the current SwarmUI width/height) for empty slots.
-  const aspectRatio = useImageAspectRatio(image, defaultAspectRatio);
+  const thumb = thumbUrl(image, 512);
+  const { aspectRatio, onLoad } = useImageAspectRatio(thumb, defaultAspectRatio);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -57,7 +59,7 @@ export function PanelSlot({ panelId, index, image, status, isGenerating, error, 
 
       <div className="slot-preview" style={{ aspectRatio }}>
         {image ? (
-          <img src={image} alt={`Panel ${index + 1}`} />
+          <img src={thumb} alt={`Panel ${index + 1}`} loading="lazy" decoding="async" onLoad={onLoad} />
         ) : (
           <div className="slot-placeholder">
             <FiImage size={32} />
