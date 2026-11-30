@@ -24,10 +24,11 @@ SPEAKER_RE = re.compile(r"^\s*([^:：\n]{1,24}?)\s*[:：]\s*(.+)$")
 
 # Where a plain line splits into balloons: after sentence punctuation.
 _BREAK = re.compile(r"(?<=[。！？!?])(?!…)|(?<=…)(?!…)")
-# The same without CJK, with closing quotes kept on the sentence they end
-# ("Wait!" is one balloon): a quote right after the punctuation closes.
+# The same without CJK, after the whole run of punctuation (What?!) and with
+# closing quotes kept on the sentence they end ("Wait!" is one balloon): a
+# quote right after the punctuation closes.
 _LATIN_BREAK = re.compile(
-    r"(?:(?<=[!?])(?!…)|(?<=…)(?!…))(?![!?…]{0,8}[\"'”’]{1,2}(?:[\s.,;:!?…—–)\]}*~♪-]|$))"
+    r"(?<=[!?…])(?![!?…]|[\"'”’]{1,2}(?:[\s.,;:!?…—–)\]}*~♪-]|$))"
     r"|(?:(?<=[!?…][\"'”’])|(?<=[!?…][\"'”’]{2}))(?=\s|$)")
 _QUOTE_ONLY = re.compile(r"[\s)\]}*~♪]*[\"'”’][\s\"'”’)\]}*~♪]*")
 
@@ -80,7 +81,8 @@ def parse_dialogue(text: str, characters: List[str] = (),
     lines keep their text, split after sentence punctuation, with a
     ``Name: `` prefix read as the speaker. At most max_bubbles: pieces of the
     same quotation are rejoined first, then the overflow merges into the
-    last. Ellipsis runs (……/...) only break at the END of the run."""
+    last. Ellipsis runs (……/...) only break at the END of the run (without CJK,
+    so do ?! and !!!)."""
     return [(who, t) for who, t, _ in panel_dialogue(text, characters, max_bubbles)]
 
 
