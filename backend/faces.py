@@ -209,7 +209,7 @@ def _warm(project_id: str, req) -> None:
             return
         if len(speakers.characters(panel)) == 1 or any(
                 who for who, _ in parse_dialogue(panel["dialogue"], panel.get("characters") or [])):
-            speakers.faces_by_name(project, panel, known_faces(panel["image"]), ask=True)
+            speakers.faces_by_name(project, panel, known_faces(panel["image"]), ask=True, until=until)
 
 
 def _option(spec, name: str) -> bool:

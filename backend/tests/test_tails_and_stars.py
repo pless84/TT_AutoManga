@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from backend import faces, speakers, tail_aim
-from backend.assembly import _fitted_size, build_page, has_emphasis, parse_dialogue
+from backend.assembly import ANYONE, _fitted_size, build_page, has_emphasis, panel_dialogue, parse_dialogue
 from backend.core.config import settings
 
 PAGE = {"width": 600, "height": 900}
@@ -73,6 +73,26 @@ def test_an_unnamed_line_is_the_only_characters():
     assert "tailTip" not in b
 
 
+@pytest.mark.parametrize("line", [
+    "Bob: Hello! You there?", "Voice (O.S.): Stop! Police!", "CAPTION: Later! Elsewhere…", "旁白：夜深了。很冷。",
+    "'Hi there.' the guard says.", "'Hi there.' Bob says.", "The radio says: hello",
+    "NARRATION (three weeks later, at night): Rain.", "Bob, offscreen: Hello", "[Narration] Days later.",
+    "（旁白）夜深了", 'Radio: "Go! Now!" Static.',
+])
+def test_somebody_elses_line_is_not_the_only_characters(line):
+    for b in _build(line, boxes=[LEFT], people={"ann": 0}, characters=["Ann"]):
+        assert "tailTip" not in b
+
+
+def test_every_balloon_of_a_labelled_line_is_the_speakers():
+    assert [w for *_, w in panel_dialogue("Ann: Hi! You ok?\nBob: Yes! Yes!", ["Ann", "Bob"], 9)] \
+        == ["Ann", "Ann", "Bob", "Bob"]
+    assert [w for *_, w in panel_dialogue("Ann: Hi! Cat: Yo! Ok?", ["Ann", "Bob"], 9)] == ["Ann", None, None]
+    assert [w for *_, w in panel_dialogue("Hi! Ok?", ["Ann"], 9)] == [ANYONE, ANYONE]
+    assert [w for *_, w in panel_dialogue("*Oh no!* Help!", ["Ann"], 9)] == [ANYONE, ANYONE]
+    assert panel_dialogue("Ann: A!\nBob: B!\nAnn: C!\nBob: D!", ["Ann", "Bob"], 3)[2][2] is None
+
+
 def test_a_failing_lookup_keeps_the_page():
     def boom(*a):
         raise RuntimeError("x")
@@ -96,6 +116,15 @@ def test_tips_are_always_valid(face, w, h):
     assert tip is None or all(-2 <= v <= 3 for v in tip.values())
 
 
+def test_a_tip_is_never_in_another_face():
+    el = {"x": 20, "y": 20, "width": 30, "height": 10}
+    bob = (28, 30.9, 42, 45)
+    tip = tail_aim.tail_tip(el, (30, 24, 40, 30.8), [bob], [], (0, 0, 100, 100), PAGE)
+    if tip:
+        x, y = 20 + 30 * tip["x"], 20 + 10 * tip["y"]
+        assert not (bob[0] <= x <= bob[2] and bob[1] <= y <= bob[3])
+
+
 @pytest.mark.parametrize("page", [{"width": 1, "height": 10 ** 12}, {"width": 600, "height": float("inf")},
                                   {"width": 0, "height": 900}, {"width": -5, "height": 900}])
 def test_odd_page_sizes_are_quick(page):
@@ -111,8 +140,9 @@ def test_parse():
     assert speakers.parse('<think>{"Ann": 9}</think>ok {"Ann": 1, "Bob": 0}', names, 2) == {"ann": 0}
     assert speakers.parse('{"Ann": 1, "Bob": 1}', names, 2) == {}
     assert speakers.parse('{"Ann": 3, "Bob": true}', names, 2) == {}
-    for odd in ("", "no", "{", "[1]", '{"Ann": "1"}'):
-        assert speakers.parse(odd, names, 2) == {}
+    assert speakers.parse('{"Ann": "1"}', names, 2) == {}
+    for odd in ("", "no", "{", "[1]", '<think>maybe {"Ann": 1, "Bob": 2}? no'):
+        assert speakers.parse(odd, names, 2) is None
 
 
 def _f(*boxes):
@@ -189,12 +219,39 @@ def test_a_failure_is_not_asked_again_at_once(model):
     assert len(model.calls) == 1 and not speakers.available()
 
 
+def test_a_cut_off_or_unreadable_answer_is_asked_again(model):
+    panel = {"characters": ["Ann", "Bob"], "image": model.url}
+    model.reply = lambda body: (200, "hm")
+    assert speakers.faces_by_name(PROJECT, panel, _f(LEFT, RIGHT), ask=True) is None
+    model.reply = lambda body: (200, '{"Ann": 2, "Bob": 1}')
+    assert speakers.faces_by_name(PROJECT, panel, _f(LEFT, RIGHT), ask=True) == {"ann": 1, "bob": 0}
+
+
+def test_a_trickling_server_is_given_up(model, monkeypatch):
+    import time
+    monkeypatch.setattr(speakers, "_post", lambda *a: time.sleep(5))
+    panel = {"characters": ["Ann", "Bob"], "image": model.url}
+    start = time.monotonic()
+    assert speakers.faces_by_name(PROJECT, panel, _f(LEFT, RIGHT), ask=True, until=start + 0.3) is None
+    assert time.monotonic() - start < 2 and not speakers.available()
+
+
+def test_the_key_is_never_logged(model, monkeypatch, caplog):
+    monkeypatch.setattr(settings.api, "api_key", "sk-SECRET\n")
+    monkeypatch.setattr(settings.api, "endpoint", "http://user:PASSWD@host/v1?key=QSECRET")
+    model.reply = lambda body: (500, "")
+    panel = {"characters": ["Ann", "Bob"], "image": model.url}
+    monkeypatch.setattr(speakers, "_post", lambda url, headers, *a: (_ for _ in ()).throw(ValueError(f"{url} {headers}")))
+    assert speakers.faces_by_name(PROJECT, panel, _f(LEFT, RIGHT), ask=True) is None
+    assert "not asked" in caplog.text and "SECRET" not in caplog.text and "PASSWD" not in caplog.text
+
+
 def test_page_endpoints_ask_before_the_lock(monkeypatch):
     asked = []
     monkeypatch.setattr(faces, "_model_stamp", lambda: ("m", 1, 1))
     monkeypatch.setattr(faces, "faces_of", lambda src, detect=True: _f(LEFT, RIGHT))
     monkeypatch.setattr(speakers, "available", lambda: True)
-    monkeypatch.setattr(speakers, "faces_by_name", lambda pr, p, f, ask=False: asked.append(p["id"]))
+    monkeypatch.setattr(speakers, "faces_by_name", lambda pr, p, f, ask=False, until=None: asked.append(p["id"]))
     from backend.storage.manager import storage
     two = ["Ann", "Bob"]
     monkeypatch.setattr(storage, "load_project", lambda pid: {"panels": [
@@ -259,6 +316,15 @@ def test_vision_model_setting(monkeypatch):
     ("Stop! *Now!*", ["Stop!", "*Now!*"]),
     ("你*真的！*不行！", ["你*真的！*", "不行！"]),
     ("'*Stop! Now!*' Ann says.", ["*Stop!*", "*Now!*"]),
+    ("Holy s***, f***", ["Holy s***, f***"]),
+    ("This sh** is f***ed", ["This sh** is f***ed"]),
+    ("f**k that s**t", ["f**k that s**t"]),
+    ("What the f***! S*** man", ["What the f***!", "S*** man"]),
+    ("2**3**4 is big", ["2**3**4 is big"]),
+    ("*Gasp!\nBob: 5* hotel!", ["*Gasp!", "Bob: 5* hotel!"]),
+    ("I *hate\nBob: you* say", ["I *hate", "Bob: you* say"]),
+    ("(*Wait!*) Go!", ["(*Wait!*)", "Go!"]),
+    ("*Wait!*, he", ["*Wait!*,", "he"]),
     ("Plain! Text!", ["Plain!", "Text!"]),
 ])
 def test_split_and_doubled_stars(text, out):

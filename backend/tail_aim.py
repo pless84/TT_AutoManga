@@ -48,6 +48,10 @@ def tail_tip(el: dict, face: Box, other_faces: Sequence[Box], other_balloons: Se
     def inside(box: Box, x: float, y: float) -> bool:
         return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 
+    def in_the_way(x: float, y: float, balloons: bool = True) -> bool:
+        return any(inside(b, x, y) for b in others) or balloons and any(
+            _in_ellipse(b, x, y, sx, sy) for b in other_balloons)
+
     best: Optional[Tuple[float, Dict[str, float]]] = None
     for rank, (u, v) in enumerate(TARGETS):
         tx, ty = fx0 + u * (fx1 - fx0), fy0 + v * (fy1 - fy0)
@@ -66,14 +70,10 @@ def tail_tip(el: dict, face: Box, other_faces: Sequence[Box], other_balloons: Se
         for i in range(n + 1):
             s = edge + (dist - edge) * i / n
             x, y = cx + dx * s, cy + dy * s
-            own = inside((fx0, fy0, fx1, fy1), x, y)
-            if not own and any(inside(b, x, y) for b in others):
+            if in_the_way(x, y, s > edge):
                 blocked = True
                 break
-            if s > edge and any(_in_ellipse(b, x, y, sx, sy) for b in other_balloons):
-                blocked = True
-                break
-            if own:
+            if inside((fx0, fy0, fx1, fy1), x, y):
                 stop = min(stop, s - CLEAR * unit)
                 break
             if not inside((rx0, ry0, rx1, ry1), x, y):
@@ -86,7 +86,8 @@ def tail_tip(el: dict, face: Box, other_faces: Sequence[Box], other_balloons: Se
             length = max(LONG * unit, 0.6 * length)
         s = edge + max(length, shortest)
         x, y = cx + dx * s, cy + dy * s
-        if not inside((rx0, ry0, rx1, ry1), x, y):
+        if not inside((rx0, ry0, rx1, ry1), x, y) or any(
+                in_the_way(cx + dx * t, cy + dy * t) for t in (stop + (s - stop) * i / 8 for i in range(1, 9))):
             continue
         fx, fy = (x - cx) / w, (y - cy) / h       # from the centre, in balloon sizes
         k = min(1.0, *((TIP_MAX - 0.5) / abs(f) for f in (fx, fy) if f))

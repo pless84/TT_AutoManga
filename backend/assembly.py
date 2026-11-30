@@ -7,7 +7,7 @@ import uuid
 from typing import Callable, Dict, List, Optional, Tuple
 
 from . import face_avoid, tail_aim
-from .prose_dialogue import is_labelled, quoted_speech, sentences
+from .prose_dialogue import quoted_speech, sentences
 from .render import bubbles
 from .render.renderer import image_rects
 
@@ -35,16 +35,23 @@ def _plain_pieces(seg: str) -> List[str]:
     except that a star closing *emphasis!* stays with its sentence."""
     cjk = bubbles.has_cjk(seg)
     out: List[str] = []
+    open_ = False           # inside *emphasis that is not closed yet
     for p in (_BREAK if cjk else _LATIN_BREAK).split(seg):
-        if out and p.startswith("*") and _open_emphasis("".join(out)):
-            end = 1 + len(re.match(r"(?:[\"'”’]{1,2}(?=\s|$))?", p[1:]).group(0))     # "*Wait!*"
+        if out and open_ and p.startswith("*"):
+            end = 1 + len(_AFTER_STAR.match(p, 1).group(0))
             out[-1] += p[:end]
-            p = p[end:]
+            p, open_ = p[end:], False
         if out and not cjk and _QUOTE_ONLY.fullmatch(p):
             out[-1] += p        # "Wait! " : no balloon for the quote alone
         elif p.strip():
             out.append(p)
+            if p.count("*") % 2:
+                open_ = not open_ and _open_emphasis(p)
     return out
+
+
+# what closes a sentence together with its star: *Wait!*, "*Wait!*" (*Wait!*)
+_AFTER_STAR = re.compile(r"(?:[)\]}~♪.,;:…—–]|[\"'”’](?=[\s)\]}~♪.,;:…—–]|$)){0,4}")
 
 
 def _open_emphasis(text: str) -> bool:
@@ -72,22 +79,53 @@ def parse_dialogue(text: str, characters: List[str] = (),
     ``Name: `` prefix read as the speaker. At most max_bubbles: pieces of the
     same quotation are rejoined first, then the overflow merges into the
     last. Ellipsis runs (……/...) only break at the END of the run."""
+    return [(who, t) for who, t, _ in panel_dialogue(text, characters, max_bubbles)]
+
+
+ANYONE = object()       # "nobody is named": in a panel with one character, theirs
+_OTHER_VOICE = re.compile(r"^\s*[(（\[【<＜{]|[:：]")      # a label, a bracketed narration
+
+
+def panel_dialogue(text: str, characters: List[str] = (),
+                   max_bubbles: int = 3) -> List[tuple]:
+    """parse_dialogue's balloons as ``(speaker, text, whose)``: ``whose`` is
+    the character the balloon's tail belongs to (also when only the first
+    balloon of a labelled line names them), ANYONE for a line that names
+    nobody, None when it may be somebody else's (an unknown name, a caption,
+    narration around a quote)."""
     characters = list(characters or [])
-    out = _dialogue_parts(text, characters, max_bubbles)
-    said = [split_speaker(t, characters) if group is None else (who, t)
-            for who, t, group in out]
-    return list(zip((who for who, _ in said), _paired_stars([t for _, t in said])))
+    parts = _dialogue_parts(text, characters, max_bubbles)
+    out: List[tuple] = []
+    texts, last_line, whose = [], None, None
+    for who, t, group, line, plain in parts:
+        if group is None:
+            who, t = split_speaker(t, characters)
+        if who:
+            out.append((who, who if line is not None else None))    # merged lines: several voices
+            whose = who if plain else None          # what follows on a plain line is theirs too
+        else:
+            if line is None or group is not None or _OTHER_VOICE.search(t):
+                whose = None
+            elif line != last_line:
+                whose = ANYONE if plain else None
+            out.append((None, whose))
+        last_line = line
+        texts.append(t)
+    texts = _paired_stars(texts, [(line, group) for _, _, group, line, _ in parts])
+    return [(who, t, w) for (who, w), t in zip(out, texts)]
 
 
 _OPEN_STAR = re.compile("(?<![0-9A-Za-zÀ-ɏ*])\\*(?=[^\\s*])")
 _CLOSE_STAR = re.compile("(?<=[^\\s*])\\*(?![0-9A-Za-zÀ-ɏ*])")
-_DOUBLE = re.compile(r"\*{2,3}([^*\n]*[^*\s])\*{2,3}")
+_DOUBLE = re.compile("(?<![0-9A-Za-z\u00c0-\u024f*])(\\*{2,3})(?=[^\\s*])([^*\\n]*[^*\\s])\\1"
+                     "(?![0-9A-Za-z\u00c0-\u024f*])")
+_QUOTATION = re.compile(r"[\"“”«»「」『』]|(?:^|\s)['‘]|[.,!?…]['’]")
 _ANY_PAIR = re.compile(r"\*([^*\n]+)\*")
 
 
-def _paired_stars(texts: List[str]) -> List[str]:
-    """An emphasis that was split over several balloons, closed and reopened
-    in each."""
+def _paired_stars(texts: List[str], sources: List[tuple]) -> List[str]:
+    """An emphasis that was split over several balloons of the same source
+    (line, quotation), closed and reopened in each."""
     out = list(texts)
     open_ = False
     for i, t in enumerate(out):
@@ -95,9 +133,9 @@ def _paired_stars(texts: List[str]) -> List[str]:
             t = re.sub(r"^\s*", lambda m: m.group(0) + "*", t, count=1)
             open_ = False
         if _open_emphasis(t):
-            later = next((u for u in out[i + 1:] if "*" in u), "")
-            first = later.find("*")
-            if later.count("*") % 2 and _CLOSE_STAR.match(later, first):
+            same = [u for u, src in zip(out[i + 1:], sources[i + 1:]) if src == sources[i] and src[0] is not None]
+            later = next((u for u in same if "*" in u), "")
+            if later.count("*") % 2 and _CLOSE_STAR.match(later, later.find("*")):
                 t, open_ = t + "*", True
         out[i] = t
     return out
@@ -114,38 +152,41 @@ def has_emphasis(text: str) -> bool:
 def split_dialogue(text: str, max_bubbles: int = 3) -> List[str]:
     """The bubble texts of a panel's dialogue, ``Name: `` prefixes kept (see
     parse_dialogue)."""
-    return [t for _, t, _ in _dialogue_parts(text, [], max_bubbles)]
+    return [part[1] for part in _dialogue_parts(text, [], max_bubbles)]
 
 
 def _dialogue_parts(text, characters, max_bubbles):
-    """``(speaker, text, quotation number or None for a plain line)``."""
+    """``(speaker, text, quotation number or None for a plain line, line
+    number (None: merged from several), the line is plain: no quotes)``."""
     if not text or not text.strip():
         return []
     out: List[tuple] = []
     quotation = 0
-    for seg in (s.strip() for s in re.split(r"[\n]+", text) if s.strip()):
-        seg = _DOUBLE.sub(r"*\1*", seg)
+    for n, seg in enumerate(s.strip() for s in re.split(r"[\n]+", text) if s.strip()):
+        seg = _DOUBLE.sub(r"*\2*", seg)
         quoted = quoted_speech(seg, characters)
         if quoted is not None:
             for who, speech in quoted:
                 quotation += 1
-                out.extend((who, s, quotation) for s in sentences(speech))
+                out.extend((who, s, quotation, n, False) for s in sentences(speech))
             continue
-        out.extend((None, p, None) for p in _plain_pieces(seg))
+        plain = not _QUOTATION.search(seg)
+        out.extend((None, p, None, n, plain) for p in _plain_pieces(seg))
     while len(out) > max_bubbles:
         i = next((i for i in range(len(out) - 1, 0, -1)
                   if out[i][2] is not None and out[i][2] == out[i - 1][2]), None)
         if i is None:
             break
-        out[i - 1:i + 1] = [(out[i][0], f"{out[i - 1][1]} {out[i][1]}", out[i][2])]
+        out[i - 1:i + 1] = [(out[i][0], f"{out[i - 1][1]} {out[i][1]}", *out[i][2:])]
     if len(out) > max_bubbles:
         tail = out[max_bubbles - 1:]
-        who, merged, group = tail[0]
-        for w, t, g in tail[1:]:
+        who, merged, group, line, plain = tail[0]
+        for w, t, g, n, _ in tail[1:]:
             merged += t if group is None and g is None else " " + t
             who = who if who == w else None
             group = g if group is None else group
-        out = out[:max_bubbles - 1] + [(who, merged, group)]
+            line = line if line == n else None
+        out = out[:max_bubbles - 1] + [(who, merged, group, line, plain)]
     return out
 
 
@@ -210,8 +251,8 @@ def build_page(spec: dict, project: dict,
             panel = panels.get(pid)
             if not panel:
                 continue
-            parsed = parse_dialogue(panel.get("dialogue") or "",
-                                    panel.get("characters") or [])
+            said = panel_dialogue(panel.get("dialogue") or "", panel.get("characters") or [])
+            parsed = [(who, t) for who, t, _ in said]
             speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
             opts = spec.get("bubbles") or {}
             els = [_make_bubble(clean, slot, page, opts, shot=panel.get("shot"))
@@ -241,7 +282,7 @@ def build_page(spec: dict, project: dict,
                     page["elements"].append(el)
             if found and people_of and opts.get("aimTails", True):
                 try:
-                    _aim_tails(els, [sp for sp, _ in parsed], slot, page, panel, found,
+                    _aim_tails(els, [whose for _, _, whose in said], slot, page, panel, found,
                                people_of(project, panel, found))
                 except Exception as e:
                     logger.warning("tails not aimed: %s", e)
@@ -456,20 +497,19 @@ def _face_boxes(slot: dict, page: dict, faces) -> List[tuple]:
     return list(_indexed_face_boxes(slot, page, faces).values())
 
 
-def _aim_tails(els: List[dict], speakers: List[Optional[str]], slot: dict, page: dict,
+def _aim_tails(els: List[dict], whose: list, slot: dict, page: dict,
                panel: dict, faces, people: Optional[dict]) -> None:
-    """Point the tails of a panel's balloons at their speakers' faces. A line
-    naming nobody, in a panel with one character, is that character's."""
+    """Point the tails of a panel's balloons at their speakers' faces
+    (``whose``: see panel_dialogue). A line naming nobody, in a panel with
+    one character, is that character's."""
     if not people:
         return
     names = {str(c).strip().casefold() for c in panel.get("characters") or [] if str(c).strip()}
     sole = next(iter(names)) if len(names) == 1 else None
     boxes = _indexed_face_boxes(slot, page, faces)
     at = []
-    for el, speaker in zip(els, speakers):
-        who = speaker.strip().casefold() if speaker else None
-        if who is None and not is_labelled(el["text"], []):
-            who = sole
+    for speaker in whose:
+        who = sole if speaker is ANYONE else speaker.strip().casefold() if speaker else None
         # -1: somebody who was looked for and is not in the picture
         at.append(None if who is None else people.get(who, -1))
     mx, my = slot["width"] * FACE_MARGIN / 2, slot["height"] * FACE_MARGIN / 2

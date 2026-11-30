@@ -207,7 +207,7 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   pictures stored as data URLs or in rotated slots, are not avoided.
 - **Auto tails point at the speaker** (`backend/speakers.py`, `tail_aim.py`):
   with a face detector, a newly built page's balloons get a `tailTip` aimed at
-  their speaker's face, stopping short of it and never past another face or
+  their speaker's face, stopping short of it (a balloon already touching it gets a stub) and never past another face or
   balloon. Who is who: a panel with one character and one (clearly largest)
   face needs no model. Otherwise `settings.api.visionModel` (default `""` =
   off; Settings → API "Vision Model") names a vision model on the configured
