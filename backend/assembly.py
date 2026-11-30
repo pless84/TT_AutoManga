@@ -196,6 +196,14 @@ def _dialogue_parts(text, characters, max_bubbles, pronouns=None):
             group = g if group is None else group
             line = line if line == n else None
         out = out[:max_bubbles - 1] + [(who, merged, group, line, plain)]
+    while len(out) < max_bubbles:       # room for more balloons: long ones split at full stops
+        halves = {n: _halves(t) for n, (_, t, group, _, plain) in enumerate(out)
+                  if group is not None or plain and (not _OTHER_VOICE.search(t) or split_speaker(t, characters)[0])}
+        n = max((n for n, h in halves.items() if h), key=lambda n: len(out[n][1]), default=None)
+        if n is None:
+            break
+        who, _, *rest = out[n]
+        out[n:n + 1] = [(who, t, *rest) for t in halves[n]]
     return out
 
 
@@ -222,6 +230,34 @@ def block_reader(project: dict) -> Callable:
 
 def names_a_speaker(project: dict, panel: dict, blocks: Callable) -> bool:
     return any(who for who, _, _ in _said(project, panel, blocks))
+
+
+LONG_LINE = 60          # characters; a longer balloon is split at a full stop
+_FULL_STOP = re.compile(r"(?<=[^\s.])(?<!\.\.)\.[\"'”’)*]{0,3}\s+(?=[\"'“‘(*]{0,3}[A-ZÀ-Þ0-9])")
+_ABBREVIATION = re.compile(r"(?:^|[\s(\"'“‘*])(?:[A-Za-z]|(?:[A-Za-z]\.)+[A-Za-z]|Mr|Mrs|Ms|Mx|Dr|Prof|St|Sr|Jr|Lt|Col|Gen|"
+                           r"Capt|Sgt|Rev|Hon|Fr|Mt|No|vs|etc|approx|Inc|Ltd|Co|Ave|Blvd|Rd|ca|cf|al)$", re.I)
+
+
+def _closed(text: str) -> bool:
+    """No quote or bracket is left open at the end of the text."""
+    singles = len(re.findall(r"(?:(?<=\s)|(?<=[(\"“])|^)['‘](?=\S)", text)) \
+        - len(re.findall(r"(?<=[^\s\w])['’]|(?<=\w)['’](?![\w])", text))
+    return text.count('"') % 2 == 0 and text.count("“") <= text.count("”") \
+        and text.count("(") <= text.count(")") and text.count("[") <= text.count("]") and singles <= 0
+
+
+def _halves(text: str) -> Optional[Tuple[str, str]]:
+    """A long balloon text split at the full stop that balances it best, or
+    None. A caption or an unknown ``Name:`` keeps its text together."""
+    if len(text) <= LONG_LINE or len(text) > 2000 or bubbles.has_cjk(text):
+        return None
+    best: Optional[Tuple[int, int]] = None
+    for m in _FULL_STOP.finditer(text):
+        if not _ABBREVIATION.search(text[:m.start()]) and _closed(text[:m.end()]):
+            uneven = abs(m.end() * 2 - len(text))
+            if best is None or uneven < best[0]:
+                best = uneven, m.end()
+    return (text[:best[1]].rstrip(), text[best[1]:]) if best else None
 
 
 def classify_bubble(text: str) -> str:

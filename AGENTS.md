@@ -225,6 +225,10 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   unless the narration before it or an earlier line may bring in somebody else. Balloons with
   no known speaker, and panels nobody was recognised in, keep the plain tails.
   `bubbles: {"aimTails": false}` turns it off for a page.
+- **Long lines**: while a panel has fewer than 3 balloons, an auto balloon of
+  more than 60 characters is split at the full stop that balances it best (not
+  after an abbreviation, inside quotes or brackets, in CJK text, a caption or
+  an unknown speaker's line).
 - **Auto emphasis**: an auto balloon whose starred words read as emphasis
   (`*so*`, `**so**`; not `2 * 3 * 4`) gets `markup: "stars"`.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at
