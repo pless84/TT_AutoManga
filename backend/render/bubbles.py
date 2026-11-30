@@ -145,27 +145,79 @@ def _cells(text: str, em: Optional[List[bool]] = None):
     return list(zip(text, em or [False] * len(text)))
 
 
+# CJK scripts, kana, hangul and their full-width punctuation: these break
+# anywhere. Mirrored by pageRenderer.ts CJK.
+_CJK = re.compile("[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff"
+                  "\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\U00020000-\U0003ffff]")
+_LATIN = re.compile("[A-Za-z\u00c0-\u024f'\u2019]")
+
+
+def has_cjk(text: str) -> bool:
+    return _CJK.search(text) is not None
+
+
+def _wrap_units(text: str):
+    """``(start, end, is_space)`` pieces of one paragraph that a line break
+    may not cut (mirrors pageRenderer.ts wrapUnits()).
+
+    Without CJK: words and the spaces between them. With CJK: single
+    characters, except that a run of Latin letters is one unit; a space next
+    to a CJK character is an ordinary character."""
+    cjk = has_cjk(text)
+    kinds = []
+    for i, ch in enumerate(text):
+        if ch in " \t":
+            beside = cjk and (has_cjk(text[i - 1:i]) or has_cjk(text[i + 1:i + 2]))
+            kinds.append("char" if beside else "space")
+        elif cjk and not _LATIN.match(ch):
+            kinds.append("char")
+        else:
+            kinds.append("word")
+    units = []
+    for i, kind in enumerate(kinds):
+        if units and kind != "char" and kinds[i - 1] == kind:
+            units[-1] = (units[-1][0], i + 1, kind == "space")
+        else:
+            units.append((i, i + 1, kind == "space"))
+    return units
+
+
 def _wrap_text(font, text, max_width: float, em: Optional[List[bool]] = None):
-    """Char-by-char wrapping, mirroring pageRenderer.ts wrapText().
+    """Wrap at spaces (dropped at line edges); a word wider than the line
+    breaks between characters, and CJK text breaks between any two
+    characters. Mirrors pageRenderer.ts wrapText().
 
     ``font`` is a font, a FontChain or a :class:`Styled`; ``text`` a string
     (returns strings, as before) or, with ``em`` flags, returns cell lists."""
     styled = font if isinstance(font, Styled) else Styled(font)
     as_cells = em is not None
+    cells = _cells(text, em)
     result = []
-    line: list = []
-    for cell in _cells(text, em):
-        if cell[0] == "\n":
-            result.append(line)
-            line = []
-            continue
-        test = line + [cell]
-        if line and styled.getlength(test) > max_width:
-            result.append(line)
-            line = [cell]
-        else:
-            line = test
-    result.append(line)
+    offset = 0
+    for para in text.split("\n"):
+        line: list = []
+        gap: list = []      # spaces after `line`, kept only if a unit follows on it
+        for start, end, is_space in _wrap_units(para):
+            unit = cells[offset + start:offset + end]
+            if is_space:
+                gap = unit if line else []
+                continue
+            if line and styled.getlength(line + gap + unit) > max_width:
+                result.append(line)
+                line = []
+            elif line:
+                line = line + gap + unit
+                gap = []
+                continue
+            gap = []
+            for cell in unit:       # a unit starting a line; too wide → by character
+                if line and styled.getlength(line + [cell]) > max_width:
+                    result.append(line)
+                    line = [cell]
+                else:
+                    line = line + [cell]
+        result.append(line)
+        offset += len(para) + 1
     if as_cells:
         return result
     return ["".join(ch for ch, _ in ln) for ln in result]

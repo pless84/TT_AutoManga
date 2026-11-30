@@ -470,6 +470,8 @@
   text-align: center;
   position: relative;
   font-size: inherit;
+  /* like wrapText(): words stay whole unless wider than the line */
+  overflow-wrap: anywhere;
 }
 
 /* Bubble shape variants */

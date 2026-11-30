@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { renderPageToImage, wrapText } from './pageRenderer';
 import type { ComposerPage } from '../../types';
+import wrapFixture from '../../../../backend/tests/fixtures/wrap_cases.json';
 
 // deterministic measureText: every char is 10px wide
 function fakeCtx() {
   return {
-    measureText: (t: string) => ({ width: t.length * 10 }),
+    measureText: (t: string) => ({ width: Array.from(t).length * 10 }),
   } as unknown as CanvasRenderingContext2D;
 }
 
@@ -32,6 +33,12 @@ describe('wrapText', () => {
   it('puts a first char that is already too wide on its own line', () => {
     expect(wrapText(fakeCtx(), 'abcd', 5)).toEqual(['a', 'b', 'c', 'd']);
   });
+});
+
+describe('wrapText shared fixture (backend _wrap_text)', () => {
+  for (const c of wrapFixture.cases) {
+    it(c.name, () => expect(wrapText(fakeCtx(), c.text, c.width)).toEqual(c.lines));
+  }
 });
 
 describe('renderPageToImage', () => {

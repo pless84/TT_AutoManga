@@ -1,0 +1,26 @@
+{
+  "note": "Word wrapping shared by backend/render/bubbles.py _wrap_text and frontend pageRenderer.ts wrapText; every character is 10 wide.",
+  "cases": [
+    {"name": "words stay whole", "text": "Can I buy you a replacement?", "width": 140, "lines": ["Can I buy you", "a replacement?"]},
+    {"name": "exact fit", "text": "ab cd", "width": 50, "lines": ["ab cd"]},
+    {"name": "space at the break is dropped", "text": "ab cd", "width": 30, "lines": ["ab", "cd"]},
+    {"name": "several spaces", "text": "ab   cd ef", "width": 70, "lines": ["ab   cd", "ef"]},
+    {"name": "edge spaces dropped", "text": "  ab  \n cd ", "width": 100, "lines": ["ab", "cd"]},
+    {"name": "only spaces", "text": "   ", "width": 100, "lines": [""]},
+    {"name": "empty", "text": "", "width": 100, "lines": [""]},
+    {"name": "explicit newlines", "text": "a\n\nb c", "width": 20, "lines": ["a", "", "b", "c"]},
+    {"name": "long word starts its own line, then by character", "text": "a abcdefgh ij", "width": 50, "lines": ["a", "abcde", "fgh", "ij"]},
+    {"name": "the next word joins a broken word's tail", "text": "abcdefgh i", "width": 50, "lines": ["abcde", "fgh i"]},
+    {"name": "character wider than the line", "text": "ab c", "width": 5, "lines": ["a", "b", "c"]},
+    {"name": "apostrophes and accents", "text": "l’été it's café", "width": 60, "lines": ["l’été", "it's", "café"]},
+    {"name": "punctuation stays with its word", "text": "wait — no, really?!", "width": 80, "lines": ["wait —", "no,", "really?!"]},
+    {"name": "CJK by character", "text": "你走吧，别过来！", "width": 30, "lines": ["你走吧", "，别过", "来！"]},
+    {"name": "CJK keeps its spaces", "text": "你好 世界", "width": 30, "lines": ["你好 ", "世界"]},
+    {"name": "ideographic space is a CJK character", "text": "雪　だ", "width": 10, "lines": ["雪", "　", "だ"]},
+    {"name": "CJK ASCII marks and digits by character", "text": "等等...2026年", "width": 40, "lines": ["等等..", ".202", "6年"]},
+    {"name": "kana and hangul by character", "text": "まって안녕 하세요", "width": 40, "lines": ["まって안", "녕 하세", "요"]},
+    {"name": "Latin word inside CJK stays whole", "text": "我用phone打", "width": 60, "lines": ["我用", "phone打"]},
+    {"name": "Latin words in a mixed line", "text": "說 hello there 吧", "width": 80, "lines": ["說 hello", "there 吧"]},
+    {"name": "character outside the BMP", "text": "𠮷𠮷𠮷", "width": 20, "lines": ["𠮷𠮷", "𠮷"]}
+  ]
+}
