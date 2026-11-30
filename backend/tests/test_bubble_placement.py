@@ -5,7 +5,7 @@ import itertools
 import pytest
 from PIL import ImageFont
 
-from backend.assembly import build_page
+from backend.assembly import _fitted_size, _make_bubble, build_page
 from backend.render import bubbles, fonts
 
 SHORT = "Oh, no!"
@@ -73,31 +73,83 @@ def test_one_balloon_keeps_its_size_and_stacks_do_not_overlap_by_height():
         assert b["y"] >= a["y"] + a["height"]
 
 
-def _text_fits(b):
-    """The renderer's own fit check passes at the font size it settles on."""
-    ew, eh = int(b["width"] * 6), int(b["height"] * 9)
-    chain = bubbles._fit_font_size(b, ew, eh, 10, False, 1)
-    vertical = b["direction"] == "vertical"
-    styled = bubbles._styled(chain.size, False, "" if vertical else b["text"])
-    _, ext = bubbles._text_layout(b["text"], ew, eh, 10, styled, float(chain.size), vertical)
-    return bubbles._extents_fit_shape(ext, "speech", ew, eh, 2)
+PAGE = {"width": 600, "height": 900}
+LONG_CJK = "我告诉过你那个守灯塔的老人那天晚上再也没有回家，所有人都在等他，可是他没有来"
+SENT = "I told you that the old lighthouse keeper never came home that night, "
+
+
+def _fits(b, page=PAGE):
+    return _fitted_size(b, page) is not None
 
 
 @pytest.mark.parametrize("template", ["manga-2v", "manga-3", "manga-4", "manga-6", "grid-23"])
-@pytest.mark.parametrize("vertical,dialogue", [(False, f"{SHORT}\n{MID}"), (False, LONG),
-                                               (False, f"{MID}\n{SHORT}\n{MID}")])
-def test_placed_text_is_not_cut_off(template, vertical, dialogue):
-    _, balloons = _page(dialogue, {"kind": "builtin", "id": template}, vertical)
+@pytest.mark.parametrize("shot", [None, "close-up"])
+@pytest.mark.parametrize("vertical,dialogue", [
+    (False, f"{SHORT}\n{MID}"), (False, LONG), (False, f"{MID}\n{SHORT}\n{MID}"),
+    (True, LONG_CJK), (True, f"{LONG_CJK}\n{LONG_CJK}"), (True, MID), (True, LONG),
+])
+def test_placed_text_is_not_cut_off(template, shot, vertical, dialogue):
+    """No balloon whose text fits at its natural size is made too small."""
+    slots, balloons = _page(dialogue, {"kind": "builtin", "id": template}, vertical, shot=shot)
+    opts = {"vertical": vertical}
     for b in balloons:
-        assert _text_fits(b), (b["text"], b["width"], b["height"])
+        # each slot's balloon is compared with the roomiest one it could have had
+        assert _fits(b) or not any(
+            _fits(_make_bubble(b["text"], slot, PAGE, opts, shot=shot)) for slot in slots), (b["text"], b["width"], b["height"])
 
 
-def test_dialogue_that_cannot_fit_spills_rather_than_losing_words():
+@pytest.mark.parametrize("box", [(2, 2, 96, 20), (2, 2, 47, 23), (2, 2, 47, 30.67), (2, 2, 30.67, 30.67),
+                                 (2, 2, 30, 8), (2, 90, 96, 8)])
+@pytest.mark.parametrize("vertical", [False, True])
+@pytest.mark.parametrize("shot", [None, "close-up"])
+@pytest.mark.parametrize("n", [3, 6, 10])
+def test_squeezing_never_costs_words(box, vertical, shot, n):
+    slot = dict(zip(("x", "y", "width", "height"), box), type="image-slot")
+    _, balloons = _page(SENT * n, {"kind": "custom", "elements": [slot]}, vertical, shot=shot, n=1)
+    for b in balloons:
+        natural = _make_bubble(b["text"], slot, PAGE, {"vertical": vertical}, shot=shot)
+        assert _fits(b) or (not _fits(natural) and b["height"] >= natural["height"] - 0.01)
+        assert b["y"] >= 0.99 and b["y"] + b["height"] <= 99.01
+
+
+def test_dialogue_that_cannot_fit_spills():
     tiny = {"kind": "custom", "elements": [
         {"type": "image-slot", "x": 2, "y": 2, "width": 30, "height": 8}]}
     slots, balloons = _page(LONG, tiny, False, n=1)
     assert not all(_inside(b, slots[0]) for b in balloons)
-    assert all(b["y"] + b["height"] <= 99.1 for b in balloons)
+    assert all(_fits(b) for b in balloons)
+
+
+def test_squeezed_balloon_stores_the_size_it_is_drawn_at():
+    slot = {"kind": "custom", "elements": [
+        {"type": "image-slot", "x": 2, "y": 2, "width": 96, "height": 20}]}
+    _, balloons = _page("\n".join([LONG] * 3), slot, False, n=1)
+    assert any(b["fontSize"] < 14 for b in balloons)
+    assert all(_fits(b) for b in balloons)
+
+
+@pytest.mark.parametrize("box", [(5, -25, 60, 24), (5, 99.2, 60, 24), (99.5, 10, 30, 30),
+                                 (-20, 10, 24, 40), (-40, 10, 30, 30)])
+@pytest.mark.parametrize("vertical", [False, True])
+def test_slots_off_the_page_keep_their_dialogue_on_it(box, vertical):
+    slot = dict(zip(("x", "y", "width", "height"), box), type="image-slot")
+    _, balloons = _page(f"{MID}\n{MID}\n{MID}", {"kind": "custom", "elements": [slot]}, vertical, n=1)
+    for b in balloons:
+        assert 0.99 <= b["x"] and b["x"] + b["width"] <= 99.01
+        assert 0.99 <= b["y"] and b["y"] + b["height"] <= 99.01
+        assert _fits(b)
+    for a, b in itertools.combinations(balloons, 2):
+        assert not _overlap(a, b)
+
+
+@pytest.mark.parametrize("w,h", [(800, 4800), (1650, 2550)])
+def test_other_page_sizes(w, h):
+    slot = {"type": "image-slot", "x": 2, "y": 2, "width": 96, "height": 30}
+    panel = {"id": "p", "scene": "s", "image": "x", "dialogue": f"{MID}\n{LONG}"}
+    page, _ = build_page({"template": {"kind": "custom", "elements": [slot], "width": w, "height": h},
+                          "panel_ids": ["p"], "bubbles": {"vertical": False}}, {"panels": [panel]})
+    balloons = [e for e in page["elements"] if e["type"] == "bubble"]
+    assert balloons and all(_inside(b, slot) and _fits(b, page) for b in balloons)
 
 
 # --- curly quotes -----------------------------------------------------------
@@ -138,6 +190,12 @@ def test_latin_quotes_use_a_narrow_font(chain):
     assert bubbles.Styled(c, latin=True).getlength(bubbles._cells("It’s")) == 175
 
 
+def test_a_mixed_word_that_fits_is_not_broken(chain):
+    styled = bubbles.Styled(chain[0])
+    # "It’s" inside CJK is 3 * 50 + 25 wide
+    assert bubbles._wrap_text(styled, "你It’s好", 180) == ["你", "It’s", "好"]
+
+
 def test_a_narrow_primary_keeps_its_quotes(monkeypatch):
     monkeypatch.setattr(fonts, "_cmap", lambda p: frozenset(range(0x3000)))
     own, other = _Font("own", 26), _Font("other", 20)
@@ -148,6 +206,7 @@ def test_a_narrow_primary_keeps_its_quotes(monkeypatch):
 
 
 def test_is_latin():
+    assert bubbles.is_latin("“1984”") and bubbles.is_latin("“Привет”")
     assert bubbles.is_latin("It’s fine") and not bubbles.is_latin("你It’s")
     assert not bubbles.is_latin("“……”")
 

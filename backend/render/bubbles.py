@@ -24,7 +24,7 @@ import math
 import re
 from typing import List, NamedTuple, Optional, Tuple
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
-from .fonts import QUOTES, FontChain, get_font_chain
+from .fonts import QUOTES, FontChain, _LRU, get_font_chain
 from .tails import tail_bounds, tail_geometry, wedge_edge
 
 EM_SHEAR = 0.2
@@ -164,7 +164,8 @@ def has_cjk(text: str) -> bool:
 
 
 def is_latin(text: str) -> bool:
-    return _LATIN.search(text) is not None and not has_cjk(text)
+    """Text in a non-CJK script (letters or digits, no CJK)."""
+    return any(c.isalnum() for c in text) and not has_cjk(text)
 
 
 def _wrap_units(text: str):
@@ -221,6 +222,9 @@ def _wrap_text(font, text, max_width: float, em: Optional[List[bool]] = None):
                 gap = []
                 continue
             gap = []
+            if styled.getlength(unit) <= max_width:
+                line = list(unit)
+                continue
             for cell in unit:       # a unit starting a line; too wide → by character
                 if line and styled.getlength(line + [cell]) > max_width:
                     result.append(line)
@@ -458,6 +462,25 @@ def _stroke_polyline(d: ImageDraw.ImageDraw, pts, fill, width):
         d.ellipse((px - r, py - r, px + r, py + r), fill=fill)
 
 
+_wrap_cache = _LRU(512)      # wrapping ignores the box height: balloon fitting tries many heights
+
+
+def _wrapped(styled: Styled, text: str, max_w: float, em: Optional[List[bool]]):
+    """(lines, line widths) of wrapped text; treat them as read-only."""
+    key = None
+    if isinstance(styled.chain, FontChain):     # cached chains: identity is enough
+        key = (styled.chain, styled.em_chain, styled.latin, text, tuple(em or ()), max_w)
+        try:
+            return _wrap_cache[key]
+        except KeyError:        # not cached (or evicted by another thread)
+            pass
+    lines = _wrap_text(styled, text, max_w, em or [False] * len(text))
+    out = (lines, [styled.getlength(line) for line in lines])
+    if key is not None:
+        _wrap_cache[key] = out
+    return out
+
+
 def _text_layout(text: str, ew: int, eh: int, pad_px: float,
                  font, fs: float, vertical: bool, align: str = "center",
                  em: Optional[List[bool]] = None, box_align: bool = False):
@@ -481,11 +504,10 @@ def _text_layout(text: str, ew: int, eh: int, pad_px: float,
 
     styled = font if isinstance(font, Styled) else Styled(font)
     max_w = ew - 2 * pad_px
-    lines = _wrap_text(styled, text, max_w, em or [False] * len(text))
+    lines, widths = _wrapped(styled, text, max_w, em)
     line_h = fs * 1.4
     total_h = len(lines) * line_h
     y0 = (eh - total_h) / 2
-    widths = [styled.getlength(line) for line in lines]
     block = max(widths, default=0.0)
     if align == "left":
         left = pad_px if box_align else ew / 2 - block / 2
@@ -585,6 +607,19 @@ def _fit_font_size(el: dict, ew: int, eh: int, pad_px: float,
         # whole pixels (get_font rounds anyway), always at least 1 px smaller:
         # a handful of distinct sizes per bubble, not a cache key per float
         fs = float(max(6, min(int(round(fs * 0.9)), int(round(fs)) - 1)))
+
+
+def fitted_font_size(el: dict, ew: int, eh: int, k: float) -> Optional[float]:
+    """The font size (px) draw_bubble settles on for a ``ew`` x ``eh`` box, or
+    None when the text doesn't fit the shape even then (it would be cut)."""
+    bt = el.get("bubbleType", "speech")
+    size = float(_fit_font_size(el, ew, eh, 10 * k, bt == "shout", k).size)
+    text, em, align = _bubble_text(el)
+    vertical = el.get("direction") == "vertical"
+    _, extents = _text_layout(text, ew, eh, 10 * k,
+                              _styled(size, bt == "shout", "" if vertical else text), size,
+                              vertical, align, em, box_align=bt == "narration")
+    return size if _extents_fit_shape(extents, bt, ew, eh, max(1, round(2 * k))) else None
 
 
 def _draw_bubble_text(d: ImageDraw.ImageDraw, el: dict, ew: int, eh: int,
