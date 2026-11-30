@@ -70,6 +70,21 @@ export function ApiSection({ localSettings, setLocalSettings }: SettingsSectionP
         </div>
 
         <div className="form-group">
+          <label>{t.settings.visionModel}</label>
+          <input data-tip={tip.visionModel}
+            className="input"
+            type="text"
+            value={localSettings.api.visionModel}
+            onChange={(e) => setLocalSettings({
+              ...localSettings,
+              api: { ...localSettings.api, visionModel: e.target.value }
+            })}
+            placeholder={t.settings.visionModelPlaceholder}
+          />
+          <span className="text-xs text-muted">{t.settings.visionModelHint}</span>
+        </div>
+
+        <div className="form-group">
           <label>{t.settings.thinking}</label>
           <label className="toggle-switch">
             <input data-tip={tip.thinking}

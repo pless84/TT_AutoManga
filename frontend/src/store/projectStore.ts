@@ -86,6 +86,7 @@ const defaultSettings: AppSettings = {
     endpoint: 'https://api.openai.com/v1',
     api_key: '',
     model: 'gpt-4o-mini',
+    visionModel: '',
     temperature: 0.7,
     max_tokens: 4096,
     thinking: true,

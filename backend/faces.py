@@ -183,16 +183,35 @@ def _warm(project_id: str, req) -> None:
             return
     elif not _auto(req) or not getattr(req, "apply", False):
         return
+    project = storage.load_project(project_id) or {}
+    panels = [p for p in project.get("panels", []) if p.get("image") and p.get("dialogue")
+              and (wanted is None or p.get("id") in wanted)]
     until = time.monotonic() + MAX_WARM_SECONDS
-    for panel in (storage.load_project(project_id) or {}).get("panels", []):
+    for panel in panels:
         if time.monotonic() > until:
             logger.warning("face detection stopped after %d s", MAX_WARM_SECONDS)
+            break
+        faces_of(panel["image"])
+    if not any(_option(s, "aimTails") for s in specs):
+        return
+    from . import speakers
+    from .assembly import parse_dialogue
+    until = time.monotonic() + speakers.MAX_WARM_SECONDS
+    for panel in panels:
+        if not speakers.available():
             return
-        if panel.get("image") and panel.get("dialogue") \
-                and (wanted is None or panel.get("id") in wanted):
-            faces_of(panel["image"])
+        if time.monotonic() > until:
+            logger.warning("recognising characters stopped after %d s", speakers.MAX_WARM_SECONDS)
+            return
+        if len(speakers.characters(panel)) == 1 or any(
+                who for who, _ in parse_dialogue(panel["dialogue"], panel.get("characters") or [])):
+            speakers.faces_by_name(project, panel, known_faces(panel["image"]), ask=True)
+
+
+def _option(spec, name: str) -> bool:
+    return bool((getattr(spec, "bubbles", None) or {}).get(name, True))
 
 
 def _auto(spec) -> bool:
     opts = getattr(spec, "bubbles", None) or {}
-    return opts.get("mode", "auto") != "none" and bool(opts.get("avoidFaces", True))
+    return opts.get("mode", "auto") != "none" and (_option(spec, "avoidFaces") or _option(spec, "aimTails"))

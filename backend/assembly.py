@@ -4,10 +4,10 @@ story; this module only lays it out)."""
 import logging
 import re
 import uuid
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
-from . import face_avoid
-from .prose_dialogue import quoted_speech, sentences
+from . import face_avoid, tail_aim
+from .prose_dialogue import is_labelled, quoted_speech, sentences
 from .render import bubbles
 from .render.renderer import image_rects
 
@@ -18,7 +18,7 @@ ROW_BUCKET = 5.0    # % of page height; slots whose y falls in the same
 
 # "Name：台词" names the speaker when Name matches a panel character
 # (prevents ordinary colons like "时间：下午" from being misread).
-SPEAKER_RE = re.compile("^\s*([^:：\n]{1,24}?)\s*[:：]\s*(.+)$")
+SPEAKER_RE = re.compile(r"^\s*([^:：\n]{1,24}?)\s*[:：]\s*(.+)$")
 
 
 def split_speaker(line, characters):
@@ -43,8 +43,42 @@ def parse_dialogue(text: str, characters: List[str] = (),
     last. Ellipsis runs (……/...) only break at the END of the run."""
     characters = list(characters or [])
     out = _dialogue_parts(text, characters, max_bubbles)
-    return [split_speaker(t, characters) if group is None else (who, t)
+    said = [split_speaker(t, characters) if group is None else (who, t)
             for who, t, group in out]
+    return list(zip((who for who, _ in said), _paired_stars([t for _, t in said])))
+
+
+_OPEN_STAR = re.compile("(?<![0-9A-Za-zÀ-ɏ*])\\*(?=[^\\s*])")
+_CLOSE_STAR = re.compile("(?<=[^\\s*])\\*(?![0-9A-Za-zÀ-ɏ*])")
+_DOUBLE = re.compile(r"\*{2,3}([^*\n]*[^*\s])\*{2,3}")
+_ANY_PAIR = re.compile(r"\*([^*\n]+)\*")
+
+
+def _paired_stars(texts: List[str]) -> List[str]:
+    """``**x**`` as ``*x*``, and an emphasis that was split over several
+    balloons closed and reopened in each."""
+    out = [_DOUBLE.sub(r"*\1*", t) for t in texts]
+    open_ = False
+    for i, t in enumerate(out):
+        if open_:
+            t = re.sub(r"^\s*", lambda m: m.group(0) + "*", t, count=1)
+            open_ = False
+        if t.count("*") % 2:
+            last = t.rfind("*")
+            later = next((u for u in out[i + 1:] if "*" in u), "")
+            first = later.find("*")
+            if _OPEN_STAR.match(t, last) and later.count("*") % 2 and _CLOSE_STAR.match(later, first):
+                t, open_ = t + "*", True
+        out[i] = t
+    return out
+
+
+def has_emphasis(text: str) -> bool:
+    """Every starred pair in the text reads as emphasis (*so*), not as
+    something else (2 * 3 * 4)."""
+    pairs = list(_ANY_PAIR.finditer(text))
+    return bool(pairs) and all(_OPEN_STAR.match(text, m.start()) and _CLOSE_STAR.match(text, m.end() - 1)
+                               for m in pairs)
 
 
 def split_dialogue(text: str, max_bubbles: int = 3) -> List[str]:
@@ -67,7 +101,7 @@ def _dialogue_parts(text, characters, max_bubbles):
                 out.extend((who, s, quotation) for s in sentences(speech))
             continue
         out.extend((None, p, None)
-                   for p in re.split(r"(?<=[。！？!?])(?!…)|(?<=…)(?!…)", seg) if p.strip())
+                   for p in re.split(r"(?<=[。！？!?])(?![…*])|(?<=…)(?![…*])|(?<=[。！？!?…]\*)(?!\*)", seg) if p.strip())
     while len(out) > max_bubbles:
         i = next((i for i in range(len(out) - 1, 0, -1)
                   if out[i][2] is not None and out[i][2] == out[i - 1][2]), None)
@@ -94,10 +128,13 @@ def classify_bubble(text: str) -> str:
 
 
 def build_page(spec: dict, project: dict,
-               faces_of: Optional[Callable] = None) -> Tuple[dict, List[str]]:
+               faces_of: Optional[Callable] = None,
+               people_of: Optional[Callable] = None) -> Tuple[dict, List[str]]:
     """spec: {template, name, panel_ids, reading, bubbles, dynamic}.
     ``faces_of`` (image ref → faces.Faces or None) keeps auto balloons off
-    faces. Returns (page, warnings); does not persist."""
+    faces; ``people_of`` (project, panel, faces → {casefolded name: face
+    index} or None) aims their tails. Returns (page, warnings); does not
+    persist."""
     warnings: List[str] = []
     elements, width, height = _resolve_template(spec.get("template") or {}, warnings)
     page = {"id": uuid.uuid4().hex, "name": spec.get("name") or "page",
@@ -150,10 +187,12 @@ def build_page(spec: dict, project: dict,
             els = [_make_bubble(clean, slot, page, opts, shot=panel.get("shot"))
                    for _, clean in parsed]
             _place_bubbles(els, slot, page, opts, reading, panel.get("shot"))
-            if els and faces_of and slot["type"] == "image" and not slot.get("rotation") \
-                    and opts.get("avoidFaces", True):
+            found = None
+            if els and faces_of and slot["type"] == "image" and not slot.get("rotation"):
                 try:
-                    _avoid_faces(els, slot, page, opts, reading, panel.get("shot"), faces_of(slot["src"]))
+                    found = faces_of(slot["src"])
+                    if opts.get("avoidFaces", True):
+                        _avoid_faces(els, slot, page, opts, reading, panel.get("shot"), found)
                 except Exception as e:      # odd template data: keep the plain placement
                     logger.warning("balloons not moved off faces: %s", e)
             for (speaker, _), el in zip(parsed, els):
@@ -170,6 +209,12 @@ def build_page(spec: dict, project: dict,
                     el["zIndex"] = z
                     z += 1
                     page["elements"].append(el)
+            if found and people_of and opts.get("aimTails", True):
+                try:
+                    _aim_tails(els, [sp for sp, _ in parsed], slot, page, panel, found,
+                               people_of(project, panel, found))
+                except Exception as e:
+                    logger.warning("tails not aimed: %s", e)
     return page, warnings
 
 
@@ -249,7 +294,7 @@ def _make_bubble(text: str, slot: dict, page: dict, opts: dict,
     bh = min(bh_px / page["height"] * 100, 40.0)
     # tailPosition quirk (frontend parity): 'top' renders a triangle BELOW the
     # bubble's bottom edge pointing down — toward the character in the panel.
-    return {"id": uuid.uuid4().hex, "type": "bubble",
+    made = {"id": uuid.uuid4().hex, "type": "bubble",
             "bubbleType": bt, "text": text,
             "direction": "vertical" if vertical else "horizontal",
             "fontSize": fs, "backgroundColor": "#ffffff", "borderColor": "#000000",
@@ -257,6 +302,9 @@ def _make_bubble(text: str, slot: dict, page: dict, opts: dict,
             "x": slot["x"], "y": slot["y"],
             "width": round(bw, 2), "height": round(bh, 2),
             "rotation": 0, "locked": False, "visible": True}
+    if has_emphasis(text):
+        made["markup"] = "stars"
+    return made
 
 
 PANEL_MARGIN = 0.05     # balloons keep this fraction of the panel clear on every side
@@ -353,24 +401,51 @@ def _place_bubbles(els: List[dict], slot: dict, page: dict, opts: dict, reading:
         el["y"] = max(1.0, round(min(el["y"], 99.0 - el["height"]), 2))
 
 
-def _face_boxes(slot: dict, page: dict, faces) -> List[tuple]:
-    """Face boxes of a slot's picture in % of the page, cut to the slot."""
+def _indexed_face_boxes(slot: dict, page: dict, faces) -> Dict[int, tuple]:
+    """Face boxes of a slot's picture in % of the page, cut to the slot, by
+    their index in ``faces.boxes`` (faces outside the slot are left out)."""
     ew, eh = slot["width"] / 100 * page["width"], slot["height"] / 100 * page["height"]
     if ew <= 0 or eh <= 0 or not faces.width or not faces.height:
-        return []
+        return {}
     (sx, sy, sw, sh), (dx, dy, dw, dh) = image_rects(slot, ew, eh, faces.width, faces.height)
     if sw <= 0 or sh <= 0:
-        return []
-    out = []
-    for x0, y0, x1, y1 in faces.boxes:
+        return {}
+    out = {}
+    for i, (x0, y0, x1, y1) in enumerate(faces.boxes):
         px = [(dx + (x * faces.width - sx) / sw * dw) / ew for x in (x0, x1)]
         py = [(dy + (y * faces.height - sy) / sh * dh) / eh for y in (y0, y1)]
         a, b = max(0.0, px[0]), min(1.0, px[1])
         c, d = max(0.0, py[0]), min(1.0, py[1])
         if b > a and d > c:
-            out.append((slot["x"] + a * slot["width"], slot["y"] + c * slot["height"],
-                        slot["x"] + b * slot["width"], slot["y"] + d * slot["height"]))
+            out[i] = (slot["x"] + a * slot["width"], slot["y"] + c * slot["height"],
+                      slot["x"] + b * slot["width"], slot["y"] + d * slot["height"])
     return out
+
+
+def _face_boxes(slot: dict, page: dict, faces) -> List[tuple]:
+    return list(_indexed_face_boxes(slot, page, faces).values())
+
+
+def _aim_tails(els: List[dict], speakers: List[Optional[str]], slot: dict, page: dict,
+               panel: dict, faces, people: Optional[dict]) -> None:
+    """Point the tails of a panel's balloons at their speakers' faces. A line
+    naming nobody, in a panel with one character, is that character's."""
+    if not people:
+        return
+    names = {str(c).strip().casefold() for c in panel.get("characters") or [] if str(c).strip()}
+    sole = next(iter(names)) if len(names) == 1 else None
+    boxes = _indexed_face_boxes(slot, page, faces)
+    at = []
+    for el, speaker in zip(els, speakers):
+        who = speaker.strip().casefold() if speaker else None
+        if who is None and not is_labelled(el["text"], []):
+            who = sole
+        # -1: somebody who was looked for and is not in the picture
+        at.append(None if who is None else people.get(who, -1))
+    mx, my = slot["width"] * FACE_MARGIN / 2, slot["height"] * FACE_MARGIN / 2
+    room = (max(0.0, slot["x"] + mx), max(0.0, slot["y"] + my),
+            min(100.0, slot["x"] + slot["width"] - mx), min(100.0, slot["y"] + slot["height"] - my))
+    tail_aim.aim(els, at, boxes, room, page)
 
 
 FACE_MARGIN = 0.025     # balloons dodging a face may come this close to the panel's edge
@@ -484,12 +559,15 @@ def _latin_height(text: str, bt: str, bw_px: float, fs: float, pad: int,
     """Height (1x px) for word-wrapped text: its lines plus headroom, grown
     until the renderer's fit check passes at the requested font size, at 1-3x
     render scale (at most `cap`; the renderer shrinks the font beyond that)."""
+    em = None
+    if has_emphasis(text):
+        text, em = bubbles.parse_stars(text)
     layouts = []        # (scale, width, extents around y = 0); wrapping depends on the width only
     for k in (1, 2, 3):
         styled = bubbles._styled(fs * k, bold=bt == "shout", text=text)
         size = float(styled.chain.size)
         ew = int(bw_px * k)
-        _, extents = bubbles._text_layout(text, ew, 0, pad * k, styled, size, False)
+        _, extents = bubbles._text_layout(text, ew, 0, pad * k, styled, size, False, em=em)
         layouts.append((k, ew, extents))
 
     def fits(h: float) -> bool:

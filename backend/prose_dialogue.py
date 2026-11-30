@@ -76,7 +76,7 @@ def _close_single(line: str, i: int, nested: bool) -> Optional[int]:
         elif line[j] != "‘" and not line[j - 1].isspace() and _ends(line, j):
             if depth:
                 depth -= 1
-            elif line[j - 1] in _SPEECH_END + _QUOTES:
+            elif (line[i + 1:j].rstrip("*")[-1:] or " ") in _SPEECH_END + _QUOTES:
                 return j
     return None
 
@@ -97,7 +97,7 @@ def _spans(line: str) -> List[Span]:
         if close is None:
             return []
         inner = line[i + 1:close].strip()
-        core = inner.rstrip(_QUOTES)
+        core = inner.rstrip(_QUOTES + "*")       # *emphasis* may end the speech
         before = line[:i].rstrip()
         # 'the "big" one': no sentence punctuation, or grown into the sentence
         ended = core[-1:] and (core[-1] in _SPEECH_END or line[close + 1:close + 2] in tuple(",.!?"))
@@ -212,4 +212,4 @@ def quoted_speech(line: str, characters: List[str]) -> Optional[List[Tuple[Optio
 def sentences(text: str) -> List[str]:
     """Balloon-sized pieces of quoted speech: split after ! ? … when another
     sentence starts."""
-    return [p.strip() for p in re.split(r"(?<=[!?…])\s+(?=[A-Z0-9À-Þ*¿¡])", text) if p.strip()]
+    return [p.strip() for p in re.split(r"(?:(?<=[!?…])|(?<=[!?…]\*))\s+(?=[A-Z0-9À-Þ*¿¡])", text) if p.strip()]

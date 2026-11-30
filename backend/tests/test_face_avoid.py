@@ -162,7 +162,7 @@ def test_endpoints_look_before_taking_the_lock(monkeypatch, tmp_path):
     assert handler(project_id="p", req=ns(panel_ids=["a", "b"], bubbles={})) == ["1"]
     seen.clear()
     assert handler(project_id="p", req=ns(panel_ids=["a"], bubbles={"mode": "none"})) == []
-    assert handler(project_id="p", req=ns(panel_ids=["a"], bubbles={"avoidFaces": False})) == []
+    assert handler(project_id="p", req=ns(panel_ids=["a"], bubbles={"avoidFaces": False, "aimTails": False})) == []
     assert handler(project_id="p", req=ns(add=[ns(panel_ids=["c"], bubbles={})])) == ["3"]
     seen.clear()
     assert handler(project_id="p", req=ns(bubbles={}, apply=True)) == ["1", "3"]
