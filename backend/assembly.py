@@ -139,10 +139,11 @@ def build_page(spec: dict, project: dict) -> Tuple[dict, List[str]]:
             parsed = parse_dialogue(panel.get("dialogue") or "",
                                     panel.get("characters") or [])
             speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
-            for j, (speaker, clean) in enumerate(parsed):
-                el = _make_bubble(clean, slot, page, j,
-                                  (spec.get("bubbles") or {}),
-                                  shot=panel.get("shot"))
+            opts = spec.get("bubbles") or {}
+            els = [_make_bubble(clean, slot, page, opts, shot=panel.get("shot"))
+                   for _, clean in parsed]
+            _place_bubbles(els, slot, page, opts, reading, panel.get("shot"))
+            for (speaker, _), el in zip(parsed, els):
                 if el:
                     if speaker:
                         el["speaker"] = speaker
@@ -181,8 +182,10 @@ def _apply_dynamic_corners(slots: List[dict]) -> None:
         slot["corners"] = {k: {"x": v[0], "y": v[1]} for k, v in pattern.items()}
 
 
-def _make_bubble(text: str, slot: dict, page: dict, seq: int,
-                 opts: dict, shot: str = None) -> dict:
+def _make_bubble(text: str, slot: dict, page: dict, opts: dict,
+                 shot: str = None, width: float = None) -> dict:
+    """One balloon sized for its text; build_page moves it into place with
+    _place_bubbles. ``width`` (% of the page) widens horizontal text."""
     fs = opts.get("fontSize", 14)
     pad = 10
     fw, fh = slot["width"], slot["height"]
@@ -211,7 +214,8 @@ def _make_bubble(text: str, slot: dict, page: dict, seq: int,
     else:
         # Horizontal: CJK in rows of one-em chars; Latin text wraps at words,
         # so its height comes from the renderer's own wrapping (below).
-        bw_px = min(fw * page["width"] * 0.8, 0.30 * page["width"])
+        bw_px = min(fw * page["width"] * 0.8, 0.30 * page["width"]) if width is None \
+            else width / 100 * page["width"]
         cpl = max(4, int((bw_px - 2 * pad) / max(1.0, fs)))
         n_lines = -(-len(text) // cpl)                 # ceil
         bh_px = n_lines * fs * 1.4 + 2 * pad
@@ -224,16 +228,12 @@ def _make_bubble(text: str, slot: dict, page: dict, seq: int,
     if vertical:
         bw_px *= headroom
     # close-ups have no room for wide balloons
-    width_cap = fw * (0.6 if shot in ("close-up", "extreme-close-up") else 0.95)
+    width_cap = fw * (0.6 if shot in ("close-up", "extreme-close-up") else 1 - 2 * PANEL_MARGIN)
     bw = min(bw_px / page["width"] * 100, width_cap)
     if not vertical and not bubbles.has_cjk(text):
         bh_px = _latin_height(text, bt, bw / 100 * page["width"], fs, pad, headroom,
                               0.40 * page["height"])
     bh = min(bh_px / page["height"] * 100, 40.0)
-    x = slot["x"] + fw * 0.05 + (seq % 2) * (bw + 1.0)
-    y = slot["y"] + fh * 0.04 + seq * (bh + 2.0)
-    x = max(1.0, min(x, 99.0 - bw))
-    y = max(1.0, min(y, 99.0 - bh))
     # tailPosition quirk (frontend parity): 'top' renders a triangle BELOW the
     # bubble's bottom edge pointing down — toward the character in the panel.
     return {"id": uuid.uuid4().hex, "type": "bubble",
@@ -241,9 +241,164 @@ def _make_bubble(text: str, slot: dict, page: dict, seq: int,
             "direction": "vertical" if vertical else "horizontal",
             "fontSize": fs, "backgroundColor": "#ffffff", "borderColor": "#000000",
             "tailPosition": "top",
-            "x": round(x, 2), "y": round(y, 2),
+            "x": slot["x"], "y": slot["y"],
             "width": round(bw, 2), "height": round(bh, 2),
             "rotation": 0, "locked": False, "visible": True}
+
+
+PANEL_MARGIN = 0.05     # balloons keep this fraction of the panel clear on every side
+BUBBLE_GAP = 2.0        # % of the page between balloons of one panel
+TAIL = 0.15             # height of a balloon's tail, of its shorter side (draw_bubble: 0.12 * 1.2)
+SQUEEZE = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3)   # heights tried, of the full one
+MAX_FIT_CHARS = 2000    # longer dialogue of one panel is not fitted (slow, and hopeless)
+MIN_ROOM = 20.0         # % of the page: a panel (mostly) off the page still gets this much width
+
+
+def _place_bubbles(els: List[dict], slot: dict, page: dict, opts: dict, reading: str,
+                   shot: str = None) -> None:
+    """Place one panel's balloons (in place) inside the panel, not overlapping
+    each other: stacked in a zigzag if they fit, else side by side in rows,
+    else (horizontal text) widened, else squeezed as far as the renderer can
+    still fit the text. What doesn't fit then spills over the panel's edge: a
+    spilled balloon is better than lost words."""
+    if not els:
+        return
+    ix, iy = slot["width"] * PANEL_MARGIN, slot["height"] * PANEL_MARGIN
+    left, right = max(1.0, slot["x"] + ix), min(99.0, slot["x"] + slot["width"] - ix)
+    top, bottom = max(1.0, slot["y"] + iy), min(99.0, slot["y"] + slot["height"] - iy)
+    need_w = min(MIN_ROOM, max(el["width"] for el in els))
+    if right - left < need_w:
+        left = max(1.0, min(left, 99.0 - need_w))
+        right = left + need_w
+    room_w, room_h = right - left, max(0.0, bottom - top)
+
+    def needs(rows, gap):
+        # the last row's tails hang below it: they may use the bottom margin
+        tail = max(TAIL * min(el["width"] / 100 * page["width"], el["height"] / 100 * page["height"])
+                   for el in rows[-1]) / page["height"] * 100
+        return sum(max(el["height"] for el in row) for row in rows) \
+            + gap * (len(rows) - 1) + max(0.0, tail - iy)
+
+    def widened():
+        wide = [dict(el, **{k: w[k] for k in ("width", "height")}) for el, w in
+                ((el, _make_bubble(el["text"], slot, page, opts, width=room_w)) for el in els)]
+        for el in wide:
+            el["width"] = round(min(el["width"], room_w), 2)
+        return wide
+
+    for el in els:
+        if el["width"] > room_w:
+            if el["direction"] == "horizontal":
+                el["height"] = _make_bubble(el["text"], slot, page, opts, width=room_w)["height"]
+            el["width"] = round(room_w, 2)
+
+    horizontal = els[0]["direction"] == "horizontal"
+    close = shot in ("close-up", "extreme-close-up")
+    gap, rows = BUBBLE_GAP, [[el] for el in els]
+    if needs(rows, gap) > room_h:
+        rows = _shelves(els, room_w)
+    if needs(rows, gap) > room_h > 0 and sum(len(el["text"]) for el in els) <= MAX_FIT_CHARS:
+        layouts = [rows]
+        if horizontal:
+            wide = [[el] for el in widened()]
+            # a close-up's balloon stays slim (it would cover the face) unless it must grow
+            if not close and needs(wide, gap) <= room_h and _unfit(wide, page) <= _unfit(rows, page):
+                rows, layouts = wide, []
+            else:
+                layouts.append(wide)
+        if layouts:
+            gap = 0.5
+            tried = []
+            for layout in layouts:
+                small = _squeeze(layout, lambda rs: needs(rs, gap), room_h, page)
+                score = (_unfit(small, page), max(0.0, needs(small, gap) - room_h))
+                tried.append((score, -min(_fitted_size(el, page) or 0 for row in small for el in row), small))
+                if close and score == (0, 0.0):
+                    break
+            rows = min(tried, key=lambda t: t[:2])[2]
+        for el, placed in zip(els, (el for row in rows for el in row)):
+            if placed is not el:
+                el.update(placed)
+        it = iter(els)
+        rows = [[next(it) for _ in row] for row in rows]
+
+    y = max(1.0, min(top, 99.0 - needs(rows, gap)))
+    for n, row in enumerate(rows):
+        if len(row) == 1:
+            el = row[0]
+            # zigzag: every other balloon of a stack moves right
+            x = left + (n % 2) * (el["width"] + 1.0) if len(rows) > 1 else left
+            el["x"] = round(max(left, min(x, right - el["width"])), 2)
+            el["y"] = round(y, 2)
+        else:
+            x = left
+            for el in (row if reading == "ltr" else row[::-1]):
+                el["x"], el["y"] = round(x, 2), round(y, 2)
+                x += el["width"] + 1.0
+        y += max(el["height"] for el in row) + gap
+    for el in els:          # a stack taller than the page overlaps itself rather than leave it
+        el["y"] = max(1.0, round(min(el["y"], 99.0 - el["height"]), 2))
+
+
+def _fitted_size(el: dict, page: dict) -> Optional[float]:
+    """The font size (1x px) at which the renderer draws a balloon's whole
+    text inside its shape at 1-3x scale; None when it can't."""
+    sizes = []
+    for k in (1, 2, 3):
+        ew = int(el["width"] / 100 * page["width"] * k)
+        eh = int(el["height"] / 100 * page["height"] * k)
+        size = bubbles.fitted_font_size(el, ew, eh, k)
+        if size is None:
+            return None
+        sizes.append(size / k)
+    return min(sizes)
+
+
+def _unfit(rows: List[List[dict]], page: dict) -> int:
+    return sum(_fitted_size(el, page) is None for row in rows for el in row)
+
+
+def _squeezed(el: dict, full: dict, ratio: float, page: dict) -> dict:
+    """``full`` at ``ratio`` of its height if its text fits there, else ``el``."""
+    small = dict(full, height=round(full["height"] * ratio, 2))
+    size = _fitted_size(small, page)
+    if size is None:
+        return el
+    # store the size it is drawn at, for the editor (which doesn't shrink text),
+    # unless the renderer would shrink it again from there
+    stored = dict(small, fontSize=min(full["fontSize"], int(size)))
+    return stored if _fitted_size(stored, page) == stored["fontSize"] else small
+
+
+def _squeeze(rows, needs, room_h: float, page: dict) -> List[List[dict]]:
+    """Copies of the rows' balloons, as little squeezed as makes them fit the
+    room, and never past the point where their text still fits; a squeezed
+    balloon's fontSize is the size it is drawn at."""
+    current = rows
+    best = rows
+    for r in SQUEEZE:
+        if r < 1:
+            current = [[_squeezed(el, full, r, page) for el, full in zip(row, full_row)]
+                       for row, full_row in zip(current, rows)]
+        if needs(current) < needs(best):
+            best = current
+        if needs(current) <= room_h:
+            break
+    return best
+
+
+def _shelves(els: List[dict], room_w: float) -> List[List[dict]]:
+    """Balloons in order, as many side by side per row as fit."""
+    rows: List[List[dict]] = []
+    used = 0.0
+    for el in els:
+        if rows and used + 1.0 + el["width"] <= room_w:
+            rows[-1].append(el)
+            used += 1.0 + el["width"]
+        else:
+            rows.append([el])
+            used = el["width"]
+    return rows
 
 
 def _latin_height(text: str, bt: str, bw_px: float, fs: float, pad: int,
@@ -253,7 +408,7 @@ def _latin_height(text: str, bt: str, bw_px: float, fs: float, pad: int,
     render scale (at most `cap`; the renderer shrinks the font beyond that)."""
     layouts = []        # (scale, width, extents around y = 0); wrapping depends on the width only
     for k in (1, 2, 3):
-        styled = bubbles._styled(fs * k, bold=bt == "shout")
+        styled = bubbles._styled(fs * k, bold=bt == "shout", text=text)
         size = float(styled.chain.size)
         ew = int(bw_px * k)
         _, extents = bubbles._text_layout(text, ew, 0, pad * k, styled, size, False)

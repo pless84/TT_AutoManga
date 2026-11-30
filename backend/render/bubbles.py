@@ -24,7 +24,7 @@ import math
 import re
 from typing import List, NamedTuple, Optional, Tuple
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
-from .fonts import FontChain, get_font_chain
+from .fonts import QUOTES, FontChain, _LRU, get_font_chain
 from .tails import tail_bounds, tail_geometry, wedge_edge
 
 EM_SHEAR = 0.2
@@ -117,20 +117,21 @@ class Styled:
     through ``chain``, emphasis cells through ``em_chain``, each character
     in the first font of its chain that covers it."""
 
-    def __init__(self, chain, em_chain=None):
+    def __init__(self, chain, em_chain=None, latin: bool = False):
         self.chain = chain
+        self.latin = latin      # text without CJK: never full-width curly quotes
         self.em_chain = em_chain or chain
         self.primary = getattr(chain, "primary", chain)
 
-    def _font(self, ch: str, em: bool):
+    def _font(self, ch: str, em: bool, latin: bool = False):
         c = self.em_chain if em else self.chain
-        pick = getattr(c, "font_for", None)
+        pick = getattr(c, "narrow_for" if latin else "font_for", None)
         return pick(ch) if pick else c
 
     def segments(self, cells):
         segs: list = []
-        for ch, em in cells:
-            f = self._font(ch, em)
+        for i, (ch, em) in enumerate(cells):
+            f = self._font(ch, em, ch in QUOTES and (self.latin or _inside_word(cells, i)))
             if segs and segs[-1][1] is f and segs[-1][2] == em:
                 segs[-1][0].append(ch)
             else:
@@ -152,8 +153,19 @@ _CJK = re.compile("[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff"
 _LATIN = re.compile("[A-Za-z\u00c0-\u024f]")
 
 
+def _inside_word(cells, i: int) -> bool:
+    """The apostrophe of a Latin word (It’s), also in CJK text."""
+    return 0 < i < len(cells) - 1 and bool(
+        _LATIN.match(cells[i - 1][0]) and _LATIN.match(cells[i + 1][0]))
+
+
 def has_cjk(text: str) -> bool:
     return _CJK.search(text) is not None
+
+
+def is_latin(text: str) -> bool:
+    """Text in a non-CJK script (letters or digits, no CJK)."""
+    return any(c.isalnum() for c in text) and not has_cjk(text)
 
 
 def _wrap_units(text: str):
@@ -210,6 +222,9 @@ def _wrap_text(font, text, max_width: float, em: Optional[List[bool]] = None):
                 gap = []
                 continue
             gap = []
+            if styled.getlength(unit) <= max_width:
+                line = list(unit)
+                continue
             for cell in unit:       # a unit starting a line; too wide → by character
                 if line and styled.getlength(line + [cell]) > max_width:
                     result.append(line)
@@ -447,6 +462,25 @@ def _stroke_polyline(d: ImageDraw.ImageDraw, pts, fill, width):
         d.ellipse((px - r, py - r, px + r, py + r), fill=fill)
 
 
+_wrap_cache = _LRU(512)      # wrapping ignores the box height: balloon fitting tries many heights
+
+
+def _wrapped(styled: Styled, text: str, max_w: float, em: Optional[List[bool]]):
+    """(lines, line widths) of wrapped text; treat them as read-only."""
+    key = None
+    if isinstance(styled.chain, FontChain):     # cached chains: identity is enough
+        key = (styled.chain, styled.em_chain, styled.latin, text, tuple(em or ()), max_w)
+        try:
+            return _wrap_cache[key]
+        except KeyError:        # not cached (or evicted by another thread)
+            pass
+    lines = _wrap_text(styled, text, max_w, em or [False] * len(text))
+    out = (lines, [styled.getlength(line) for line in lines])
+    if key is not None:
+        _wrap_cache[key] = out
+    return out
+
+
 def _text_layout(text: str, ew: int, eh: int, pad_px: float,
                  font, fs: float, vertical: bool, align: str = "center",
                  em: Optional[List[bool]] = None, box_align: bool = False):
@@ -470,11 +504,10 @@ def _text_layout(text: str, ew: int, eh: int, pad_px: float,
 
     styled = font if isinstance(font, Styled) else Styled(font)
     max_w = ew - 2 * pad_px
-    lines = _wrap_text(styled, text, max_w, em or [False] * len(text))
+    lines, widths = _wrapped(styled, text, max_w, em)
     line_h = fs * 1.4
     total_h = len(lines) * line_h
     y0 = (eh - total_h) / 2
-    widths = [styled.getlength(line) for line in lines]
     block = max(widths, default=0.0)
     if align == "left":
         left = pad_px if box_align else ew / 2 - block / 2
@@ -508,10 +541,12 @@ def _bubble_text(el: dict):
     return text, em, align
 
 
-def _styled(fs: float, bold: bool) -> Styled:
-    """Regular + emphasis chains at one size (emphasis: the bold font)."""
+def _styled(fs: float, bold: bool, text: str = "") -> Styled:
+    """Regular + emphasis chains at one size (emphasis: the bold font) for
+    drawing ``text``."""
     chain = get_font_chain(fs, None, bold=bold)
-    return Styled(chain, get_font_chain(float(chain.size), None, bold=True))
+    return Styled(chain, get_font_chain(float(chain.size), None, bold=True),
+                  latin=is_latin(text))
 
 
 def _extents_fit_shape(extents, bt: str, ew: int, eh: int, inset: float) -> bool:
@@ -553,7 +588,7 @@ def _fit_font_size(el: dict, ew: int, eh: int, pad_px: float,
     inset = max(1, round(2 * k))
     fs = fs_req
     while True:
-        styled = _styled(fs, bold)
+        styled = _styled(fs, bold, "" if vertical else text)
         # lay out with the size the font actually resolved to (get_font
         # int-rounds) so fit-check and draw see identical metrics
         _, extents = _text_layout(text, ew, eh, pad_px, styled,
@@ -574,6 +609,19 @@ def _fit_font_size(el: dict, ew: int, eh: int, pad_px: float,
         fs = float(max(6, min(int(round(fs * 0.9)), int(round(fs)) - 1)))
 
 
+def fitted_font_size(el: dict, ew: int, eh: int, k: float) -> Optional[float]:
+    """The font size (px) draw_bubble settles on for a ``ew`` x ``eh`` box, or
+    None when the text doesn't fit the shape even then (it would be cut)."""
+    bt = el.get("bubbleType", "speech")
+    size = float(_fit_font_size(el, ew, eh, 10 * k, bt == "shout", k).size)
+    text, em, align = _bubble_text(el)
+    vertical = el.get("direction") == "vertical"
+    _, extents = _text_layout(text, ew, eh, 10 * k,
+                              _styled(size, bt == "shout", "" if vertical else text), size,
+                              vertical, align, em, box_align=bt == "narration")
+    return size if _extents_fit_shape(extents, bt, ew, eh, max(1, round(2 * k))) else None
+
+
 def _draw_bubble_text(d: ImageDraw.ImageDraw, el: dict, ew: int, eh: int,
                       pad: Tuple[int, int], k: float, img: Image.Image,
                       shape_mask: Image.Image):
@@ -582,17 +630,18 @@ def _draw_bubble_text(d: ImageDraw.ImageDraw, el: dict, ew: int, eh: int,
     bold = bt == "shout"
     chain = _fit_font_size(el, ew, eh, 10 * k, bold, k)
     text, em, align = _bubble_text(el)
+    vertical = el.get("direction") == "vertical"
     color = (0, 0, 0, 178) if bt == "whisper" else (0, 0, 0, 255)
     pad_px = 10 * k
     fs = float(chain.size)
-    styled = _styled(fs, bold)
+    styled = _styled(fs, bold, "" if vertical else text)
 
     # draw text on its own layer, clipped to the bubble shape; the layout is
     # the same function the fit check used, so nothing gets clipped that the
     # fit check didn't already account for
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     positions, _ = _text_layout(text, ew, eh, pad_px, styled, fs,
-                                el.get("direction") == "vertical", align, em,
+                                vertical, align, em,
                                 box_align=bt == "narration")
     for cells, x, y, anchor in positions:
         draw_cells(layer, pad[0] + x, pad[1] + y, cells, styled, anchor, color)

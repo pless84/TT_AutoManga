@@ -192,6 +192,10 @@ def _cmap(path: Optional[str]):
     return _cmap_cache[path]
 
 
+QUOTES = "\u2018\u2019\u201c\u201d"
+NARROW = 0.7        # em: a quote wider than this is a full-width (CJK) one
+
+
 def _is_cjk(cp: int) -> bool:
     return (0x2E80 <= cp <= 0x9FFF or 0xAC00 <= cp <= 0xD7AF
             or 0xF900 <= cp <= 0xFAFF or 0xFE10 <= cp <= 0xFE4F
@@ -213,6 +217,7 @@ class FontChain:
         self.path = getattr(self.primary, "path", None)
         self._cmaps = [_cmap(getattr(f, "path", None)) for f in fonts]
         self._pick: dict = {}
+        self._narrow: dict = {}
 
     def getmetrics(self):
         return self.primary.getmetrics()
@@ -232,6 +237,19 @@ class FontChain:
                         f = font
                         break
             self._pick[ch] = f
+        return f
+
+    def narrow_for(self, ch: str) -> ImageFont.FreeTypeFont:
+        """The font for a curly quote in Latin text: CJK fonts draw ‘ ’ “ ”
+        a full em wide, so the first covering font that doesn't is used."""
+        f = self._narrow.get(ch)
+        if f is None:
+            f = self.font_for(ch)
+            if f.getlength(ch) > NARROW * self.size:
+                f = next((font for font, cmap in zip(self.fonts, self._cmaps)
+                          if cmap is not None and ord(ch) in cmap
+                          and font.getlength(ch) <= NARROW * self.size), f)
+            self._narrow[ch] = f
         return f
 
     def covers(self, cp: int) -> bool:

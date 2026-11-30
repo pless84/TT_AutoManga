@@ -236,6 +236,7 @@ def _draw_text(el, ew, eh, scale):
     fs_req = (el.get("fontSize") or 14) * scale
     stroke_px = max(1, int(round(sw * scale))) if sw > 0 else 0
     box_w, box_h = ew - stroke_px, eh - stroke_px
+    latin = not vertical and bubbles.is_latin(content)
     fs = fs_req
     while fs > fs_req * 0.55 and fs > 6:
         chain = get_font_chain(fs, el.get("fontFamily"), bold=bold)
@@ -250,14 +251,15 @@ def _draw_text(el, ew, eh, scale):
             needed_h = max(y1 for *_, y1 in exts) - min(y0 for *_, y0, _ in exts)
         else:
             lines = content.split("\n")
-            needed_w = max((chain.getlength(l) for l in lines), default=0)
+            styled = bubbles.Styled(chain, latin=latin)
+            needed_w = max((styled.getlength([(c, False) for c in l]) for l in lines), default=0)
             needed_h = len(lines) * fs * 1.4
         if needed_w <= box_w and needed_h <= box_h:
             break
         # whole pixels, at least 1 px smaller per step (bounded font caches)
         fs = float(max(6, min(int(round(fs * 0.9)), int(round(fs)) - 1)))
     chain = get_font_chain(fs, el.get("fontFamily"), bold=bold)
-    styled = bubbles.Styled(chain)
+    styled = bubbles.Styled(chain, latin=latin)
 
     line_h = fs * 1.4
     if vertical:

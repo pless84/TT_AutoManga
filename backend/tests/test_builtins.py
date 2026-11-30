@@ -83,8 +83,8 @@ def test_vertical_bubble_size_fits_text():
     from backend.assembly import _make_bubble
     page = {"width": 600, "height": 900}
     slot = {"x": 51, "y": 2, "width": 47, "height": 31}
-    long_b = _make_bubble("明日午时若不下雨我便砸了你这卦摊", slot, page, 0, {})
-    short_b = _make_bubble("哼！", slot, page, 0, {})
+    long_b = _make_bubble("明日午时若不下雨我便砸了你这卦摊", slot, page, {})
+    short_b = _make_bubble("哼！", slot, page, {})
     # long text -> wider (more columns); short text -> narrow single column
     assert long_b["width"] > short_b["width"] * 1.5, (long_b["width"], short_b["width"])
     assert long_b["width"] <= slot["width"] * 0.95
