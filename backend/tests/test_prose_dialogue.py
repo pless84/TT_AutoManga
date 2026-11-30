@@ -1,4 +1,6 @@
 """Lettering of prose dialogue: quoted speech, speakers, bubble heights."""
+import time
+
 import pytest
 
 from backend.assembly import _make_bubble, build_page, parse_dialogue, split_dialogue
@@ -116,3 +118,13 @@ def test_long_latin_bubble_is_capped():
 def test_horizontal_cjk_bubble_size_is_unchanged():
     el = _make_bubble("明日午时若不下雨我便砸了你这卦摊", SLOT, PAGE, 0, {"vertical": False})
     assert (el["width"], el["height"]) == (30.0, round((2 * 14 * 1.4 + 20) * 1.3 / 9, 2))
+
+
+def test_hostile_input_stays_fast():
+    start = time.monotonic()
+    parse_dialogue("'Hi.' " + "()" * 900 + "x", CAST)
+    parse_dialogue("'a " * 600, CAST)
+    parse_dialogue("'a " * 20000, CAST)
+    _make_bubble("word " * 50, SLOT, {"width": 10, "height": 10 ** 9}, 0, {"vertical": False})
+    _make_bubble("word " * 50, SLOT, {"width": 600, "height": 10 ** 9}, 0, {"vertical": False})
+    assert time.monotonic() - start < 5

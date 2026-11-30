@@ -12,6 +12,7 @@ from .render.bubbles import has_cjk
 
 Span = Tuple[int, int, str]        # start, end (after the closing quote), text inside
 
+MAX_LINE = 2000     # longer lines are not parsed (quote matching is quadratic)
 _OPEN = "'‘\"“"
 _SINGLE_CLOSE = "'’"
 _DOUBLE_CLOSE = "\"”"
@@ -164,7 +165,7 @@ def quoted_speech(line: str, characters: List[str]) -> Optional[List[Tuple[Optio
     """``(speaker or None, text)`` for each piece of speech quoted in a prose
     line; None when the line is not prose (letter it as it is)."""
     characters = [c for c in characters or [] if isinstance(c, str) and c.strip()]
-    if not any(q in line for q in _OPEN) or has_cjk(line) or is_labelled(line, characters):
+    if len(line) > MAX_LINE or not any(q in line for q in _OPEN) or has_cjk(line) or is_labelled(line, characters):
         return None
     spans = _spans(line)
     if not spans:
@@ -177,7 +178,7 @@ def quoted_speech(line: str, characters: List[str]) -> Optional[List[Tuple[Optio
             return None
         mentions = any(re.search(rf"\b{pat}\b", narration, re.I) for pat, _ in _names(characters))
         if not (mentions or _PRONOUN.search(narration) or _VERB.search(narration)
-                or re.fullmatch(r"\W*(?:\([^)]*\)\W*)+", narration)):
+                or not re.search(r"\w", re.sub(r"\([^()]*\)", "", narration))):
             return None
     out: List[Tuple[Optional[str], str]] = []
     for (_, _, text), who in zip(spans, _speakers(line, spans, characters)):

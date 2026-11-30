@@ -254,13 +254,18 @@ def _latin_height(text: str, bt: str, bw_px: float, fs: float, pad: int,
     styled = bubbles._styled(fs, bold=bt == "shout")
     size = float(styled.chain.size)
     ew = int(bw_px)
-    lines = bubbles._wrap_text(styled, text, ew - 2 * pad)
-    bh = (len(lines) * size * 1.4 + 2 * pad) * headroom
+    # extents around y = 0: wrapping depends on the width only
+    _, extents = bubbles._text_layout(text, ew, 0, pad, styled, size, False)
+    bh = (len(extents) * size * 1.4 + 2 * pad) * headroom
+    if ew <= 2 * pad:
+        return min(bh, cap)         # no height makes it fit
+    step = max(4.0, (cap - bh) / 100)
     while bh < cap:
-        _, extents = bubbles._text_layout(text, ew, int(bh), pad, styled, size, False)
-        if bubbles._extents_fit_shape(extents, bt, ew, int(bh), 2):
+        mid = int(bh) / 2
+        if bubbles._extents_fit_shape([(x0, x1, y0 + mid, y1 + mid) for x0, x1, y0, y1 in extents],
+                                      bt, ew, int(bh), 2):
             break
-        bh += 4
+        bh += step
     return min(bh, cap)
 
 
