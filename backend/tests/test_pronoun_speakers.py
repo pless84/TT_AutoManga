@@ -20,7 +20,31 @@ def _who(line, pronouns=BOTH, cast=CAST):
     ("Jack looks up. 'Yes,' she says.", ["Hellen"]),
     ("'Hi.' Hellen waves. 'Bye,' he says.", ["Hellen", "Jack"]),
     ("'Hi!' she says to the nurse.", ["Hellen"]),
+    ("'Hi,' she says. 'How are you?'", ["Hellen", "Hellen"]),
+    ("'Yes,' she smiles.", ["Hellen"]),
+    ("She says, 'Hi.'", ["Hellen"]),
+    ("'Hi,' says she.", ["Hellen"]),
+    # a reaction is no attribution
+    ("'Just coffee?' He nods.", [None]),
+    ("'Just coffee?' He smiles.", [None]),
+    ("'Here you go.' He takes the cup.", [None]),
+    ("She smiles at him. 'You came.' He shrugs.", [None]),
+    ("He looks up. 'Hi.' She smiles.", [None]),
+    ("'Bye,' she says. 'Wait!' He runs.", ["Hellen", None]),
+    ("'Go!' he is told.", [None]),
+    ("'Sorry,' she lets him say.", [None]),
+    ("She sees him say, 'No.'", [None]),
+    # two quotes side by side are two people
+    ("'Want coffee?' 'Yes, please,' she says.", [None, "Hellen"]),
+    ("'Yes,' she says. 'Want milk?' 'No.'", ["Hellen", "Hellen", None]),
+    ("'Want coffee?' 'Yes, please,' Jack says.", [None, "Jack"]),
     # somebody else may be meant
+    ("After a woman walks in, she says, 'Hi.'", [None]),
+    ("Once Paula arrives, she says, 'Hi.'", [None]),
+    ("The nurse turns, she says, 'Hi.'", [None]),
+    ("Jack calls mom. 'Hello?' she answers.", [None]),
+    ("'Mom?' he asks. 'Yes, dear?' she answers.", [None, None]),
+    ("Two women walk in. 'Hi,' she says.", [None]),
     ("The nurse smiles. 'Hi,' she says.", [None]),
     ("Hellen greets the nurse. 'Hi,' she says.", [None]),
     ("Hellen meets Paula. 'Hi,' she says.", [None]),
@@ -37,7 +61,9 @@ def test_unclear_people_name_nobody():
     assert _who(line, None) == [None] and _who(line, {"he": "Jack"}) == [None]
 
 
-@pytest.mark.parametrize("first", ["Nurse: Hello.", "'Hello.' the nurse says.", "[A nurse comes in]"])
+@pytest.mark.parametrize("first", ["Nurse: Hello.", "'Hello.' the nurse says.", "[A nurse comes in]",
+                                   "'Hi,' Jack says to the nurse.", "A nurse walks in.", "The nurse smiles.",
+                                   "Paula: Hi", "Paula waves.", "Jack: Mom?"])
 def test_somebody_else_in_an_earlier_line(first):
     assert _who(f"{first}\n'Hi,' she says.")[-1] is None
     assert _who("Jack: Hello.\n'Hi,' she says.")[-1] == "Hellen"
@@ -62,6 +88,12 @@ def _project(**blocks):
     ({"Xa": "1girl", "Xb": "1other"}, {}),
     ({"Xa": "1girl", "Xb": "a man and a woman"}, {}),
     ({"Xa": "1girl"}, {"she": "Xa"}),
+    ({"Xa": "mature woman with red hair"}, {"she": "Xa"}),
+    ({"Xa": "woman"}, {"she": "Xa"}),
+    *(({"Xa": b}, {}) for b in (
+        "Secretly in love with a girl from school", "Protects the boy. Grey beard", "a soldier, carries a photo of his girl",
+        "red hair, Spider-Man t-shirt", "Iron Man helmet, long dress", "a gentleman's daughter",
+        "lady-killer with a moustache", "1boy, 1girl", "2girls", "1girl, his red coat")),
 ])
 def test_pronouns_for_panel(blocks, out):
     assert pronouns_for_panel(_project(**blocks), {"characters": [*blocks, next(iter(blocks)).lower()][: len(blocks)]}) == out
@@ -75,3 +107,15 @@ def test_pages_use_the_projects_characters():
                           "bubbles": {"vertical": False}}, project)
     (b,) = [e for e in page["elements"] if e["type"] == "bubble"]
     assert b["speaker"] == "Xa" and b["text"] == "Just coffee?"
+
+
+def test_the_library_is_read_once_per_page(monkeypatch):
+    from backend import assembly
+    reads = []
+    monkeypatch.setattr(assembly, "resolve_blocks", lambda p: reads.append(1) or {"xa": "1girl", "xb": "1boy"})
+    panels = [{"id": str(i), "scene": "s", "characters": ["Xa", "Xb"], "dialogue": "'Hi,' she says."} for i in range(4)]
+    plain = [{"id": "p", "scene": "s", "characters": ["Xa"], "dialogue": "Xa: he said so"}]
+    for ps, n in ((panels, 1), (plain, 0)):
+        reads.clear()
+        build_page({"template": {"kind": "builtin", "id": "manga-4"}, "panel_ids": [p["id"] for p in ps]}, {"panels": ps})
+        assert len(reads) == n

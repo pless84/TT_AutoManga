@@ -1,14 +1,15 @@
 """Page assembly for the agent pipeline: template → page, slot filling,
 auto dialogue bubbles. Deterministic, no LLM calls (the agent writes the
 story; this module only lays it out)."""
+import functools
 import logging
 import re
 import uuid
 from typing import Callable, Dict, List, Optional, Tuple
 
 from . import face_avoid, tail_aim
-from .prompting import pronouns_for_panel
-from .prose_dialogue import quoted_speech, sentences
+from .prompting import pronouns_for_panel, resolve_blocks
+from .prose_dialogue import line_brings_somebody, quoted_speech, sentences
 from .render import bubbles
 from .render.renderer import image_rects
 
@@ -166,9 +167,10 @@ def _dialogue_parts(text, characters, max_bubbles, pronouns=None):
     for n, seg in enumerate(s.strip() for s in re.split(r"[\n]+", text) if s.strip()):
         seg = _DOUBLE.sub(r"*\2*", seg)
         quoted = quoted_speech(seg, characters, pronouns)
-        # somebody else speaks: a later "she" may be them
-        if any(who is None for who, _ in quoted) if quoted is not None else \
-                _OTHER_VOICE.search(seg) and split_speaker(seg, characters)[0] is None:
+        # somebody else comes in: a later "she" may be them
+        if pronouns and (line_brings_somebody(seg, characters) or (
+                any(who is None for who, _ in quoted) if quoted is not None else
+                _OTHER_VOICE.search(seg) and split_speaker(seg, characters)[0] is None)):
             pronouns = None
         if quoted is not None:
             for who, speech in quoted:
@@ -195,23 +197,29 @@ def _dialogue_parts(text, characters, max_bubbles, pronouns=None):
     return out
 
 
-_THIRD_PERSON = re.compile(r"\b(?:she|he)\b", re.I)
+# narration with a pronoun beside a quote
+_SHE_SAYS = re.compile(r"(?:^|[\"”'’.!?…,]\s*)(?:\w+\s+)?(?:she|he)\b", re.I | re.M)
 
 
-def _said(project: dict, panel: dict) -> List[tuple]:
-    """panel_dialogue of a project's panel."""
+def _said(project: dict, panel: dict, blocks: Callable) -> List[tuple]:
+    """panel_dialogue of a project's panel; ``blocks()``: resolve_blocks."""
     text, characters = panel.get("dialogue") or "", panel.get("characters") or []
     pronouns = None
-    if _THIRD_PERSON.search(text):
+    if any(q in text for q in "'\"‘“") and _SHE_SAYS.search(text):
         try:
-            pronouns = pronouns_for_panel(project, panel)
+            pronouns = pronouns_for_panel(project, panel, blocks())
         except Exception as e:      # odd character data
             logger.warning("pronouns not matched: %s", e)
     return panel_dialogue(text, characters, pronouns=pronouns)
 
 
-def names_a_speaker(project: dict, panel: dict) -> bool:
-    return any(who for who, _, _ in _said(project, panel))
+def block_reader(project: dict) -> Callable:
+    """resolve_blocks, read at most once."""
+    return functools.lru_cache(maxsize=1)(lambda: resolve_blocks(project))
+
+
+def names_a_speaker(project: dict, panel: dict, blocks: Callable) -> bool:
+    return any(who for who, _, _ in _said(project, panel, blocks))
 
 
 def classify_bubble(text: str) -> str:
@@ -242,6 +250,7 @@ def build_page(spec: dict, project: dict,
         el.setdefault("visible", True)
 
     panels = {p.get("id"): p for p in project.get("panels", [])}
+    blocks = block_reader(project)
     reading = spec.get("reading", "rtl")
     panel_ids = spec.get("panel_ids") or []
 
@@ -275,7 +284,7 @@ def build_page(spec: dict, project: dict,
             panel = panels.get(pid)
             if not panel:
                 continue
-            said = _said(project, panel)
+            said = _said(project, panel, blocks)
             parsed = [(who, t) for who, t, _ in said]
             speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
             opts = spec.get("bubbles") or {}
