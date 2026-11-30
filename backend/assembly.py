@@ -285,7 +285,7 @@ def _place_bubbles(els: List[dict], slot: dict, page: dict, opts: dict, reading:
             el["width"] = round(min(el["width"], room_w), 2)
         return wide
 
-    for n, el in enumerate(els):
+    for el in els:
         if el["width"] > room_w:
             if el["direction"] == "horizontal":
                 el["height"] = _make_bubble(el["text"], slot, page, opts, width=room_w)["height"]
