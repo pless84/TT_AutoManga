@@ -33,6 +33,10 @@ class APIConfig(BaseModel):
     endpoint: str = "https://api.openai.com/v1"
     api_key: str = ""
     model: str = "gpt-4o-mini"
+    # A vision model on the same endpoint that tells characters apart, so
+    # balloon tails point at their speaker (backend/speakers.py). Panel
+    # pictures are sent to it. Empty = never asked.
+    visionModel: str = ""
     temperature: float = 0.7
     max_tokens: int = 4096
     thinking: bool = True

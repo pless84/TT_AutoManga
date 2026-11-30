@@ -205,6 +205,22 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   (cached per file; at most 60 s per request, later pictures are then not
   avoided). Without it, placement ignores faces. Faces it misses, and
   pictures stored as data URLs or in rotated slots, are not avoided.
+- **Auto tails point at the speaker** (`backend/speakers.py`, `tail_aim.py`):
+  with a face detector, a newly built page's balloons get a `tailTip` aimed at
+  their speaker's face, stopping short of it (a balloon already touching it gets a stub) and never past another face or
+  balloon. Who is who: a panel with one character and one (clearly largest)
+  face needs no model. Otherwise `settings.api.visionModel` (default `""` =
+  off; Settings → API "Vision Model") names a vision model on the configured
+  LLM endpoint, which gets the panel picture with its faces numbered plus the
+  characters' prompt blocks (so panel pictures go to that endpoint; ~2.5 s per
+  panel with a local Qwen3-VL 8B, cached per picture in memory, at most 90 s
+  per request, before the project lock; after a failed call none for 60 s).
+  A speaker who was looked for and isn't in the picture among others, or can't
+  be pointed at clearly, gets no tail (`tailPosition: "left"`). Balloons with
+  no known speaker, and panels nobody was recognised in, keep the plain tails.
+  `bubbles: {"aimTails": false}` turns it off for a page.
+- **Auto emphasis**: an auto balloon whose starred words read as emphasis
+  (`*so*`, `**so**`; not `2 * 3 * 4`) gets `markup: "stars"`.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at
   line edges are dropped; a word breaks between characters only when it is
   wider than the line. CJK text breaks between any two characters, as before

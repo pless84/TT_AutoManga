@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from ...assembly import build_page
 from ...faces import detect_first, known_faces
+from ...speakers import known_faces_by_name
 from ...storage.manager import storage
 from ..project_lock import locked_project
 from ._common import find_page, load_or_404
@@ -24,7 +25,7 @@ class BuildPageRequest(BaseModel):
     name: Optional[str] = None
     panel_ids: List[str] = []
     reading: str = "rtl"            # rtl | ltr
-    bubbles: dict = {}              # {mode: auto|none, fontSize, vertical, avoidFaces}
+    bubbles: dict = {}              # {mode: auto|none, fontSize, vertical, avoidFaces, aimTails}
     dynamic: bool = False           # slant/deform frames for a cinematic feel
     dry_run: bool = False
 
@@ -36,7 +37,7 @@ def build_page_endpoint(project_id: str, req: BuildPageRequest):
     project = load_or_404(project_id)
     try:
         page, warnings = build_page(req.model_dump(exclude={"dry_run"}),
-                                    project, known_faces)
+                                    project, known_faces, known_faces_by_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     saved = False
@@ -69,7 +70,7 @@ def replace_pages(project_id: str, req: ReplacePagesRequest):
     built = []
     for i, entry in enumerate(req.add):
         try:
-            page, warnings = build_page(entry.model_dump(exclude={"dry_run"}), project, known_faces)
+            page, warnings = build_page(entry.model_dump(exclude={"dry_run"}), project, known_faces, known_faces_by_name)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=f"add[{i}]: {e}")
         built.append({"page": page, "warnings": warnings})
@@ -173,7 +174,7 @@ def plan_pages(project_id: str, req: PlanPagesRequest):
                 {"template": entry["template"], "name": entry["name"],
                  "panel_ids": entry["panel_ids"], "reading": req.reading,
                  "bubbles": req.bubbles, "dynamic": req.dynamic},
-                project, known_faces)
+                project, known_faces, known_faces_by_name)
             pages = project.setdefault("composerPages", [])
             page["order"] = len(pages)
             pages.append(page)

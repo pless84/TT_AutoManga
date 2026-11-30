@@ -69,6 +69,7 @@ export interface AppSettings {
     endpoint: string;
     api_key: string;
     model: string;
+    visionModel: string;
     temperature: number;
     max_tokens: number;
     thinking: boolean;

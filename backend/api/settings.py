@@ -21,6 +21,7 @@ class APIConfigUpdate(BaseModel):
     endpoint: Optional[str] = None
     api_key: Optional[str] = None
     model: Optional[str] = None
+    visionModel: Optional[str] = None
     temperature: Optional[float] = None
     max_tokens: Optional[int] = None
     thinking: Optional[bool] = None
@@ -198,6 +199,8 @@ async def update_settings(update: FullSettingsUpdate):
                 config.settings.api.api_key = update.api.api_key
         if update.api.model is not None:
             config.settings.api.model = update.api.model
+        if update.api.visionModel is not None:
+            config.settings.api.visionModel = update.api.visionModel.strip()
         if update.api.temperature is not None:
             config.settings.api.temperature = update.api.temperature
         if update.api.max_tokens is not None:

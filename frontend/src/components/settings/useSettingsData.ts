@@ -70,6 +70,7 @@ export function useSettingsData() {
         api: {
           ...data.api,
           thinking: data.api?.thinking !== false,
+          visionModel: data.api?.visionModel || '',
         } as AppSettings['api'],
         swarmui: {
           address: loadedSwarmui.address || 'http://127.0.0.1:7801',

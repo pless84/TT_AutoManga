@@ -11,6 +11,7 @@ const en = {
   apiKey: 'Secret key for that API. Stored on the server and shown masked; leave it as is to keep the saved key.',
   showKey: 'Show or hide the key you are typing',
   model: 'Model name as the API knows it. Leave empty to use the server\'s default model.',
+  visionModel: 'A model on this API that can see pictures. It tells the characters of a panel apart when new pages are built. Empty turns it off.',
   thinking: 'Let models that support it reason step by step first: often better panels, but slower.',
   temperature: 'Creativity: low (0–0.5) is consistent and literal, high (1+) is more varied and surprising.',
   maxTokens: 'Longest answer the model may write. Raise it if long stories come back cut off.',
