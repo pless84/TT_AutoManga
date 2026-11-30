@@ -237,6 +237,10 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   more than 60 characters is split at the full stop that balances it best (not
   after an abbreviation, inside quotes or brackets, in CJK text, a caption or
   an unknown speaker's line).
+- **Recognition answers** (faces found, who is who) are kept through restarts
+  in `data/recognition.db` (`backend/answers.py`, SQLite), by a hash of the
+  picture file, the model and what was asked; a changed picture, model or
+  character block is looked at again. Deleting the file is always safe.
 - **Auto emphasis**: an auto balloon whose starred words read as emphasis
   (`*so*`, `**so**`; not `2 * 3 * 4`) gets `markup: "stars"`.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at

@@ -6,7 +6,8 @@ downloaded: ``scripts/export_face_detector.py`` converts a
 ``face_yolov8*.pt`` such as the one SwarmUI keeps in ``Models/yolov8``.
 Without the model, onnxruntime or numpy there are simply no faces, and page
 assembly works as it does without this module. Nothing here raises: a picture that can't be looked at
-has no known faces (remembered, so it is tried once).
+has no known faces (remembered, so it is tried once per run). Faces found are
+kept through restarts (answers.py).
 """
 import functools
 import logging
@@ -15,11 +16,13 @@ import time
 from collections import OrderedDict
 from typing import List, NamedTuple, Optional, Tuple
 
+from . import answers
 from .core.config import DATA_DIR
 
 logger = logging.getLogger(__name__)
 
 MODEL_PATH = DATA_DIR / "models" / "face-detector" / "model.onnx"
+DETECTION = 1               # raise when _detect changes: answers on disk are then worked out again
 SIZE = 640
 MIN_CONFIDENCE = 0.4
 MAX_IOU = 0.5
@@ -118,6 +121,31 @@ def _cached(key) -> Optional[Faces]:
         return hit
 
 
+def _remember(key, found: Optional[Faces]) -> Optional[Faces]:
+    if found is not None:
+        with _lock:
+            _cache[key] = found
+            while len(_cache) > MAX_CACHED:
+                _cache.popitem(last=False)
+    return found
+
+
+def _asked(key) -> list:
+    """What an answer on disk depends on: the files and how they are looked at."""
+    return [key, DETECTION, SIZE, MIN_CONFIDENCE, MAX_IOU, MAX_FACES]
+
+
+def _stored(key) -> Optional[Faces]:
+    """An earlier run's answer (a picture that couldn't be looked at is not
+    kept: the next run tries again)."""
+    try:
+        width, height, boxes = answers.get("faces", _asked(key))
+        found = Faces(int(width), int(height), [tuple(float(v) for v in b) for b in boxes])
+        return found if all(len(b) == 4 for b in found.boxes) else None
+    except (TypeError, ValueError):         # nothing stored
+        return None
+
+
 def faces_of(src: str, detect: bool = True) -> Optional[Faces]:
     """The faces of an image ref (asset or archive URL; cached per file), or
     None when they are unknown. ``detect=False`` only looks in the cache."""
@@ -131,7 +159,7 @@ def faces_of(src: str, detect: bool = True) -> Optional[Faces]:
         if file is None:        # data: URLs and unknown refs
             return None
         key = (stamp, file)
-        found = _cached(key)
+        found = _cached(key) or _remember(key, _stored(key))
         if found is None and detect:
             with _detect_lock:
                 found = _cached(key)        # another request may have looked meanwhile
@@ -142,12 +170,10 @@ def faces_of(src: str, detect: bool = True) -> Optional[Faces]:
                         img = cached_resolver(asset_store)(src) if session else None
                         if img is not None:
                             found = _detect(session, img)
+                            answers.put("faces", _asked(key), found)
                     except Exception as e:
                         logger.warning("face detection failed for %s: %s", src, e)
-                    with _lock:
-                        _cache[key] = found
-                        while len(_cache) > MAX_CACHED:
-                            _cache.popitem(last=False)
+                    _remember(key, found)
         return None if found is NONE else found
     except Exception as e:
         logger.warning("face detection failed: %s", e)
