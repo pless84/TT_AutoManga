@@ -158,3 +158,44 @@ def test_hostile_input_stays_fast():
     _make_bubble("word " * 50, SLOT, {"width": 10, "height": 10 ** 9}, {"vertical": False})
     _make_bubble("word " * 50, SLOT, {"width": 600, "height": 10 ** 9}, {"vertical": False})
     assert time.monotonic() - start < 5
+
+
+# --- lines kept whole: the sentence splitter keeps closing quotes attached ---
+
+@pytest.mark.parametrize("line,expected", [
+    ('"Hi!" Jack: "Yo!"', [(None, '"Hi!"'), ("Jack", '"Yo!"')]),
+    ('Jack: "Wait!"', [("Jack", '"Wait!"')]),
+    ("Jack: 'Wait!'", [("Jack", "'Wait!'")]),
+    ("Jack: “What?!”", [("Jack", "“What?!”")]),
+    ("Jack: \"He yelled 'stop!'\" Then nothing.",
+     [("Jack", "\"He yelled 'stop!'\""), (None, "Then nothing.")]),
+    ('Jack: "Well…" Go!', [("Jack", '"Well…"'), (None, "Go!")]),
+    ('Jack: "Hi!", she said.', [("Jack", '"Hi!", she said.')]),
+    ('Jack: ("Wait!")', [("Jack", '("Wait!")')]),
+    ('Jack: *"Wait!"*', [("Jack", '*"Wait!"*')]),
+    ('Jack: "La la!"♪', [("Jack", '"La la!"♪')]),
+    ('Jack: "Wait! "', [("Jack", '"Wait! "')]),
+    ("Jack: Stop! 'Cause I said!", [("Jack", "Stop!"), (None, "'Cause I said!")]),
+    ('Jack: Stop! "Now!"', [("Jack", "Stop!"), (None, '"Now!"')]),
+])
+def test_closing_quote_stays_with_its_sentence(line, expected):
+    assert [(who, t.strip()) for who, t in parse_dialogue(line, CAST)] == expected
+
+
+@pytest.mark.parametrize("line,expected", [
+    ("Go! Now? Yes.", ["Go!", " Now?", " Yes."]),
+    ("“你好！”他说。", ["“你好！", "”他说。"]),
+    ('"Wait!" 你好', ['"Wait!', '" 你好']),
+    ("La! ♪", ["La!", " ♪"]),
+    ("「快跑！」", ["「快跑！", "」"]),
+    ("Wait…… what", ["Wait……", " what"]),
+])
+def test_other_lines_split_as_before(line, expected):
+    assert split_dialogue(line) == expected
+
+
+def test_sentence_splitter_stays_fast():
+    start = time.monotonic()
+    for s in ("!" * 50000 + "x", "!\"" * 25000, "?!'\"" * 12000):
+        split_dialogue(s)
+    assert time.monotonic() - start < 5

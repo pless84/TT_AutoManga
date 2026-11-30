@@ -20,6 +20,28 @@ ROW_BUCKET = 5.0    # % of page height; slots whose y falls in the same
 # (prevents ordinary colons like "时间：下午" from being misread).
 SPEAKER_RE = re.compile("^\s*([^:：\n]{1,24}?)\s*[:：]\s*(.+)$")
 
+# Where a plain line splits into balloons: after sentence punctuation.
+_BREAK = re.compile(r"(?<=[。！？!?])(?!…)|(?<=…)(?!…)")
+# The same without CJK, with closing quotes kept on the sentence they end
+# ("Wait!" is one balloon): a quote right after the punctuation closes.
+_LATIN_BREAK = re.compile(
+    r"(?:(?<=[!?])(?!…)|(?<=…)(?!…))(?![!?…]{0,8}[\"'”’]{1,2}(?:[\s.,;:!?…—–)\]}*~♪-]|$))"
+    r"|(?:(?<=[!?…][\"'”’])|(?<=[!?…][\"'”’]{2}))(?=\s|$)")
+_QUOTE_ONLY = re.compile(r"[\s)\]}*~♪]*[\"'”’][\s\"'”’)\]}*~♪]*")
+
+
+def _plain_pieces(seg: str) -> List[str]:
+    """The balloon texts of a plain line; CJK lines split as they always did."""
+    if bubbles.has_cjk(seg):
+        return [p for p in _BREAK.split(seg) if p.strip()]
+    out: List[str] = []
+    for p in _LATIN_BREAK.split(seg):
+        if out and _QUOTE_ONLY.fullmatch(p):
+            out[-1] += p        # "Wait! " : no balloon for the quote alone
+        elif p.strip():
+            out.append(p)
+    return out
+
 
 def split_speaker(line, characters):
     """Split a dialogue line into (speaker-or-None, clean text)."""
@@ -66,8 +88,7 @@ def _dialogue_parts(text, characters, max_bubbles):
                 quotation += 1
                 out.extend((who, s, quotation) for s in sentences(speech))
             continue
-        out.extend((None, p, None)
-                   for p in re.split(r"(?<=[。！？!?])(?!…)|(?<=…)(?!…)", seg) if p.strip())
+        out.extend((None, p, None) for p in _plain_pieces(seg))
     while len(out) > max_bubbles:
         i = next((i for i in range(len(out) - 1, 0, -1)
                   if out[i][2] is not None and out[i][2] == out[i - 1][2]), None)
