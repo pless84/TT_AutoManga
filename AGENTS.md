@@ -225,6 +225,12 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   unless the narration before it or an earlier line may bring in somebody else. Balloons with
   no known speaker, and panels nobody was recognised in, keep the plain tails.
   `bubbles: {"aimTails": false}` turns it off for a page.
+- **Auto balloons near the speaker** (`face_avoid.arrange` with `speakers`):
+  where a balloon's speaker was recognised (as above), it is moved near their
+  head, above rather than below it, not over or nearer to somebody else's, so
+  that its tail has a way to the face. Never at the cost of hiding more of a
+  face, of reading order or of the panel's bounds. Needs `avoidFaces` and
+  `aimTails` (both on by default).
 - **Long lines**: while a panel has fewer than 3 balloons, an auto balloon of
   more than 60 characters is split at the full stop that balances it best (not
   after an abbreviation, inside quotes or brackets, in CJK text, a caption or

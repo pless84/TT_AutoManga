@@ -22,6 +22,7 @@ def _texts(line, n=3, cast=CAST):
     (f"{A} {B} {A}", [A, B, A]),
     (f"{A} {B} {A} {B}", [A, B, f"{A} {B}"]),
     ("Short one. Another one.", ["Short one. Another one."]),
+    ("Jack: Good. Because I think that is exactly what I have been waiting for all day", None),
     # not a sentence's end
     ("I told you that Mr. Smith and Dr. Jones would be here waiting for us all", None),
     ("I was born in the U.S. Army hospital that my grandfather J. R. Smith once built", None),
@@ -37,7 +38,7 @@ def _texts(line, n=3, cast=CAST):
 ])
 def test_split(line, out):
     got = _texts(line)
-    assert got == (out or [line.strip()])
+    assert got == (out or [line.strip().removeprefix("Jack: ")])
 
 
 def test_never_more_balloons_than_room():
