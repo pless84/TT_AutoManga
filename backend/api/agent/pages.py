@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ...assembly import build_page
-from ...faces import detect_first, known_faces
+from ...faces import MAX_SPECS, detect_first, known_faces
 from ...speakers import known_faces_by_name
 from ...storage.manager import storage
 from ..project_lock import locked_project
@@ -64,8 +64,8 @@ def replace_pages(project_id: str, req: ReplacePagesRequest):
     write instead of one per page. All or nothing: a page that fails to
     build is a 400 and nothing is saved. Returns the new pages with their
     warnings, how many were removed, and every page id in the new order."""
-    if len(req.add) > 5000 or len(req.remove) > 5000:
-        raise HTTPException(status_code=400, detail="at most 5000 pages to add and 5000 to remove")
+    if len(req.add) > MAX_SPECS or len(req.remove) > MAX_SPECS:
+        raise HTTPException(status_code=400, detail=f"at most {MAX_SPECS} pages to add and {MAX_SPECS} to remove")
     project = load_or_404(project_id)
     built = []
     for i, entry in enumerate(req.add):
@@ -132,14 +132,7 @@ class PlanPagesRequest(BaseModel):
     apply: bool = False              # execute the plan with build_page
 
 
-@router.post("/projects/{project_id}/plan-pages")
-@detect_first
-@locked_project
-def plan_pages(project_id: str, req: PlanPagesRequest):
-    """Heuristic pagination: chunk panels into pages (page = the narrative
-    unit of manga), splash panels get a solo page, template picked by slot
-    count. Pure planning unless apply=true."""
-    project = load_or_404(project_id)
+def _plan(project: dict, req: PlanPagesRequest) -> List[dict]:
     ppp = max(1, min(8, req.panels_per_page))
     splash = set(req.splash_panel_ids)
 
@@ -162,19 +155,36 @@ def plan_pages(project_id: str, req: PlanPagesRequest):
     if group:
         groups.append(group)
 
-    plan = [{"index": i + 1, "name": f"p{i + 1}",
+    return [{"index": i + 1, "name": f"p{i + 1}",
              "panel_ids": g,
              "template": {"kind": "builtin", "id": _plan_template(len(g))}}
             for i, g in enumerate(groups)]
 
+
+def _plan_spec(entry: dict, req: PlanPagesRequest) -> dict:
+    return {"template": entry["template"], "name": entry["name"],
+            "panel_ids": entry["panel_ids"], "reading": req.reading,
+            "bubbles": req.bubbles, "dynamic": req.dynamic}
+
+
+def _plan_specs(project: dict, req: PlanPagesRequest) -> List[dict]:
+    return [_plan_spec(entry, req) for entry in _plan(project, req)]
+
+
+@router.post("/projects/{project_id}/plan-pages")
+@detect_first(specs=_plan_specs)
+@locked_project
+def plan_pages(project_id: str, req: PlanPagesRequest):
+    """Heuristic pagination: chunk panels into pages (page = the narrative
+    unit of manga), splash panels get a solo page, template picked by slot
+    count. Pure planning unless apply=true."""
+    project = load_or_404(project_id)
+    plan = _plan(project, req)
+
     pages_added = 0
     if req.apply and plan:
         for entry in plan:
-            page, _warnings = build_page(
-                {"template": entry["template"], "name": entry["name"],
-                 "panel_ids": entry["panel_ids"], "reading": req.reading,
-                 "bubbles": req.bubbles, "dynamic": req.dynamic},
-                project, known_faces, known_faces_by_name)
+            page, _warnings = build_page(_plan_spec(entry, req), project, known_faces, known_faces_by_name)
             pages = project.setdefault("composerPages", [])
             page["order"] = len(pages)
             pages.append(page)

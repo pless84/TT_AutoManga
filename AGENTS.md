@@ -230,7 +230,9 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   head, above rather than below it, not over or nearer to somebody else's, so
   that its tail has a way to the face. Never at the cost of hiding more of a
   face, of reading order or of the panel's bounds. Needs `avoidFaces` and
-  `aimTails` (both on by default).
+  `aimTails` (both on by default). Placements are worked out before the
+  project lock and remembered (`assembly._balloons`), so a long build doesn't
+  hold up other writers.
 - **Long lines**: while a panel has fewer than 3 balloons, an auto balloon of
   more than 60 characters is split at the full stop that balances it best (not
   after an abbreviation, inside quotes or brackets, in CJK text, a caption or
