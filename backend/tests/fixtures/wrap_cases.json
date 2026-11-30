@@ -21,6 +21,9 @@
     {"name": "kana and hangul by character", "text": "まって안녕 하세요", "width": 40, "lines": ["まって안", "녕 하세", "요"]},
     {"name": "Latin word inside CJK stays whole", "text": "我用phone打", "width": 60, "lines": ["我用", "phone打"]},
     {"name": "Latin words in a mixed line", "text": "說 hello there 吧", "width": 80, "lines": ["說 hello", "there 吧"]},
+    {"name": "CJK keeps spaces beside marks and digits", "text": "4-）  14", "width": 40, "lines": ["4-） ", " 14"]},
+    {"name": "closing quotes after CJK by character", "text": "好’’", "width": 20, "lines": ["好’", "’"]},
+    {"name": "apostrophe word in CJK", "text": "我說it's", "width": 40, "lines": ["我說", "it's"]},
     {"name": "character outside the BMP", "text": "𠮷𠮷𠮷", "width": 20, "lines": ["𠮷𠮷", "𠮷"]}
   ]
 }

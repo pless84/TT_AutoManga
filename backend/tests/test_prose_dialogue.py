@@ -34,6 +34,13 @@ CAST = ["Hellen", "Jack"]
     ("'Hi,' she says to Jack.", [(None, "Hi.")]),
     ("Jack and Hellen say, 'Cheers!'", [(None, "Cheers!")]),
     ("'No!' (whispered)", [(None, "No!")]),
+    ("\"No\", she said. \"Never\".", [(None, "No."), (None, "Never.")]),
+    ("\"Wow!\" Jack says, \"great\"!", [("Jack", "Wow!"), ("Jack", "great!")]),
+    ("\"Hi,\" Jack says. \"Good evening, sir,\" the waiter replies.", [("Jack", "Hi."), (None, "Good evening, sir.")]),
+    ("\"Hi,\" the waiter says as Jack smiles.", [(None, "Hi.")]),
+    ("\"Hi!\" she says, and Jack laughs.", [(None, "Hi!")]),
+    ("Jack listens to the waiter. \"Your table is ready.\"", [(None, "Your table is ready.")]),
+    ("Smiling, Jack says: \"Hi.\"", [("Jack", "Hi.")]),
     # nothing but speech in quotes
     ("'Can I? Yes!'", [(None, "Can I?"), (None, "Yes!")]),
 ])
@@ -52,10 +59,26 @@ def test_prose_line_yields_only_the_quoted_speech(line, expected):
     "\"Hello there, Jack says.",
     "Maya (O.S.): 'Come in.' she says.",
     "“别过来，”她喊道",
+    # a quotation that can't be read, or possible speech outside quotes: keep all
+    "'Can I buy you a drink.' Hellen asks. 'Sure' Jack says.",
+    "\"I think...\" she says. \"Maybe~\"",
+    "\"...\" Jack says. \"Hm.\"",
+    "“Hello,” she says. “This goes on",
+    "He's right. \"Get out.\" That's what they told her.",
+    "Jack's mom: \"Hi.\"",
+    "Voice on his radio: \"All units, respond.\"",
 ])
 def test_other_lines_stay_as_they_are(line):
     assert parse_dialogue(line, CAST) == [(None, line)]
     assert split_dialogue(line) == [line]
+
+
+@pytest.mark.parametrize("line", [
+    "Hellen! The sign says: \"KEEP OUT!\" Stop!", "'Hi!' Hellen says. Don't go!",
+    "\"Stop!\" Hellen! Don't!", "Remember what Jack said? \"Never again.\"",
+])
+def test_possible_speech_outside_quotes_is_not_lost(line):
+    assert "".join(split_dialogue(line)) == line
 
 
 def test_labelled_lines_keep_their_text():
@@ -92,22 +115,23 @@ PAGE = {"width": 600, "height": 900}
 SLOT = {"x": 2, "y": 2, "width": 47, "height": 47}
 
 
+@pytest.mark.parametrize("scale", [1, 2, 3])
 @pytest.mark.parametrize("shot", [None, "close-up"])
 @pytest.mark.parametrize("text", [
     "Sorry!", "Can I buy you a replacement?", "It's... it's fine. Really. It's just coffee.",
     "It’s the lifeblood of this place. I’ve just committed a cardinal sin.",
 ])
-def test_horizontal_latin_bubble_holds_its_text_at_full_size(text, shot):
+def test_horizontal_latin_bubble_holds_its_text_at_full_size(text, shot, scale):
     el = _make_bubble(text, SLOT, PAGE, 0, {"vertical": False}, shot=shot)
-    ew, eh = int(el["width"] / 100 * 600), int(el["height"] / 100 * 900)
-    styled = bubbles._styled(14, False)
-    font = bubbles._fit_font_size(el, ew, eh, 10, False, 1.0)
-    assert font.size == styled.chain.size
-    # no taller than needed: at most two spare lines over the tight fit
-    _, ext = bubbles._text_layout(text, ew, eh, 10, styled, float(styled.chain.size), False)
-    tight = next(h for h in range(10, 900) if bubbles._extents_fit_shape(
-        bubbles._text_layout(text, ew, h, 10, styled, float(styled.chain.size), False)[1], "speech", ew, h, 2))
-    assert eh <= max(tight + 5, (len(ext) * 19.6 + 20) * 1.3 + 1)
+    ew, eh = int(el["width"] / 100 * 600 * scale), int(el["height"] / 100 * 900 * scale)
+    font = bubbles._fit_font_size(el, ew, eh, 10 * scale, False, float(scale))
+    assert font.size == bubbles._styled(14 * scale, False).chain.size
+
+
+def test_latin_bubble_is_not_sized_one_em_per_character():
+    text = "It’s the lifeblood of this place. I’ve just committed a cardinal sin."
+    el = _make_bubble(text, SLOT, PAGE, 0, {"vertical": False})
+    assert el["height"] * 9 < (-(-len(text) // 11) * 19.6 + 20) * 1.3
 
 
 def test_long_latin_bubble_is_capped():

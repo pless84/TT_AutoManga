@@ -249,24 +249,28 @@ def _make_bubble(text: str, slot: dict, page: dict, seq: int,
 def _latin_height(text: str, bt: str, bw_px: float, fs: float, pad: int,
                   headroom: float, cap: float) -> float:
     """Height (1x px) for word-wrapped text: its lines plus headroom, grown
-    until the renderer's fit check passes at the requested font size (at most
-    `cap`; the renderer shrinks the font beyond that)."""
-    styled = bubbles._styled(fs, bold=bt == "shout")
-    size = float(styled.chain.size)
-    ew = int(bw_px)
-    # extents around y = 0: wrapping depends on the width only
-    _, extents = bubbles._text_layout(text, ew, 0, pad, styled, size, False)
-    bh = (len(extents) * size * 1.4 + 2 * pad) * headroom
-    if ew <= 2 * pad:
+    until the renderer's fit check passes at the requested font size, at 1-3x
+    render scale (at most `cap`; the renderer shrinks the font beyond that)."""
+    layouts = []        # (scale, width, extents around y = 0); wrapping depends on the width only
+    for k in (1, 2, 3):
+        styled = bubbles._styled(fs * k, bold=bt == "shout")
+        size = float(styled.chain.size)
+        ew = int(bw_px * k)
+        _, extents = bubbles._text_layout(text, ew, 0, pad * k, styled, size, False)
+        layouts.append((k, ew, extents))
+
+    def fits(h: float) -> bool:
+        return all(bubbles._extents_fit_shape(
+            [(x0, x1, y0 + int(h * k) / 2, y1 + int(h * k) / 2) for x0, x1, y0, y1 in extents],
+            bt, ew, int(h * k), max(1, round(2 * k))) for k, ew, extents in layouts)
+
+    bh = (len(layouts[0][2]) * fs * 1.4 + 2 * pad) * headroom
+    if bw_px <= 2 * pad:
         return min(bh, cap)         # no height makes it fit
     step = max(4.0, (cap - bh) / 100)
-    while bh < cap:
-        mid = int(bh) / 2
-        if bubbles._extents_fit_shape([(x0, x1, y0 + mid, y1 + mid) for x0, x1, y0, y1 in extents],
-                                      bt, ew, int(bh), 2):
-            break
+    while bh < cap and not fits(bh):
         bh += step
-    return min(bh, cap)
+    return min(bh + 1, cap)
 
 
 def _resolve_template(ref: dict, warnings: List[str]) -> Tuple[List[dict], int, int]:

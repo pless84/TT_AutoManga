@@ -415,7 +415,7 @@ function drawBubbleText(
 // CJK scripts, kana, hangul and their full-width punctuation: these break
 // anywhere. Mirrors backend/render/bubbles.py _CJK / _LATIN.
 const CJK = /[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\u{20000}-\u{3ffff}]/u;
-const LATIN = /[A-Za-z\u00c0-\u024f'\u2019]/;
+const LATIN = /[A-Za-z\u00c0-\u024f]/;
 
 type WrapUnit = { start: number; end: number; space: boolean };
 
@@ -423,11 +423,10 @@ type WrapUnit = { start: number; end: number; space: boolean };
 function wrapUnits(chars: string[]): WrapUnit[] {
   const cjk = chars.some(ch => CJK.test(ch));
   const kinds = chars.map((ch, i) => {
-    if (ch === ' ' || ch === '\t') {
-      const beside = cjk && (CJK.test(chars[i - 1] ?? '') || CJK.test(chars[i + 1] ?? ''));
-      return beside ? 'char' : 'space';
-    }
-    return cjk && !LATIN.test(ch) ? 'char' : 'word';
+    const between = !cjk || (LATIN.test(chars[i - 1] ?? '') && LATIN.test(chars[i + 1] ?? ''));
+    if (ch === ' ' || ch === '\t') return between ? 'space' : 'char';
+    if (ch === "'" || ch === '\u2019') return between ? 'word' : 'char';
+    return !cjk || LATIN.test(ch) ? 'word' : 'char';
   });
   const units: WrapUnit[] = [];
   kinds.forEach((kind, i) => {

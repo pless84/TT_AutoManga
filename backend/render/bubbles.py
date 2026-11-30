@@ -149,7 +149,7 @@ def _cells(text: str, em: Optional[List[bool]] = None):
 # anywhere. Mirrored by pageRenderer.ts CJK.
 _CJK = re.compile("[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff"
                   "\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\U00020000-\U0003ffff]")
-_LATIN = re.compile("[A-Za-z\u00c0-\u024f'\u2019]")
+_LATIN = re.compile("[A-Za-z\u00c0-\u024f]")
 
 
 def has_cjk(text: str) -> bool:
@@ -161,18 +161,18 @@ def _wrap_units(text: str):
     may not cut (mirrors pageRenderer.ts wrapUnits()).
 
     Without CJK: words and the spaces between them. With CJK: single
-    characters, except that a run of Latin letters is one unit; a space next
-    to a CJK character is an ordinary character."""
+    characters, except that a Latin word (letters, inner apostrophes) is one
+    unit; only a single space between two Latin letters is a space."""
     cjk = has_cjk(text)
     kinds = []
     for i, ch in enumerate(text):
+        between = not cjk or bool(i and _LATIN.match(text, i - 1) and _LATIN.match(text, i + 1))
         if ch in " \t":
-            beside = cjk and (has_cjk(text[i - 1:i]) or has_cjk(text[i + 1:i + 2]))
-            kinds.append("char" if beside else "space")
-        elif cjk and not _LATIN.match(ch):
-            kinds.append("char")
+            kinds.append("space" if between else "char")
+        elif ch in "'\u2019":
+            kinds.append("word" if between else "char")
         else:
-            kinds.append("word")
+            kinds.append("word" if not cjk or _LATIN.match(ch) else "char")
     units = []
     for i, kind in enumerate(kinds):
         if units and kind != "char" and kinds[i - 1] == kind:

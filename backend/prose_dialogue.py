@@ -33,7 +33,7 @@ _VERBS = (
     "whispers|whispered|wonders|wondered|yells|yelled")
 _VERB = re.compile(rf"\b(?:{_VERBS})\b", re.I)
 _PRONOUN = re.compile(r"\b(?:he|she|they|his|her|hers|him|their|them)\b", re.I)
-_SUBJECT_PRONOUN = re.compile(r"\W*(?:he|she|they)\b", re.I)
+_CONTRACTION = re.compile(r"n['’]t\b|['’](?:re|ve|ll|m|d)\b|\b(?:he|she|it|that|there|what|who|let)['’]s\b", re.I)
 _FIRST_SECOND = re.compile(r"\b(?:I|me|my|we|us|our|you|your)\b", re.I)
 _LABEL = re.compile(r"\s*([^:：\n]{1,24}?)\s*[:：]\s*\S")
 
@@ -46,9 +46,7 @@ def is_labelled(line: str, characters: List[str]) -> bool:
     name = re.sub(r"\s*\([^)]*\)\s*$", "", m.group(1)).strip()
     if any(c and c.casefold() == name.casefold() for c in characters):
         return True
-    words = name.split()
-    return bool(words) and all(w[0].isupper() or w[0].isdigit() for w in words) \
-        and not _VERB.search(name) and not any(q in name for q in "\"“”")
+    return not (_VERB.search(name) or "," in name or any(q in name for q in "\"“”"))
 
 
 def _ends(line: str, j: int) -> bool:
@@ -81,7 +79,8 @@ def _close_single(line: str, i: int, nested: bool) -> Optional[int]:
 
 
 def _spans(line: str) -> List[Span]:
-    """Every quotation of the line that reads as speech."""
+    """The quotations of the line; [] unless every one is closed and reads
+    as speech."""
     spans: List[Span] = []
     i = 0
     while i < len(line):
@@ -93,17 +92,19 @@ def _spans(line: str) -> List[Span]:
         else:
             close = _close_single(line, i, True) or _close_single(line, i, False)
         if close is None:
-            i += 1
-            continue
+            return []
         inner = line[i + 1:close].strip()
         core = inner.rstrip(_QUOTES)
         before = line[:i].rstrip()
         # 'the "big" one': no sentence punctuation, or grown into the sentence
-        ended = core[-1:] and (core[-1] in _SPEECH_END or line[close + 1:close + 2] == ",")
+        ended = core[-1:] and (core[-1] in _SPEECH_END or line[close + 1:close + 2] in tuple(",.!?"))
         introduced = not before or before[-1] in ",:;.!?…—–-)" + _QUOTES \
             or re.search(rf"\b(?:{_VERBS})$", before, re.I)
-        if ended and introduced and re.search(r"\w", core):
-            spans.append((i, close + 1, inner))
+        if not (ended and introduced and re.search(r"\w", core)):
+            return []
+        # punctuation after the quote belongs to the speech: "great"!
+        tail = "" if core[-1] in _SPEECH_END else line[close + 1]
+        spans.append((i, close + 1 + len(tail), inner + tail))
         i = close + 1
     return spans
 
@@ -118,12 +119,17 @@ def _names(characters: List[str]) -> List[Tuple[str, str]]:
     return out
 
 
-def _subject(clause: str, names) -> Optional[str]:
-    """The one character a clause says is speaking or acting."""
-    found = {c for pat, c in names if re.match(rf"\W*{pat}(?:,\s|\s+(?!(?:and|or)\b)[a-z])", clause, re.I)
+def _subject(clause: str, names, speaking: bool = False) -> Optional[str]:
+    """The one character a clause says is speaking or acting (``speaking``:
+    with a verb of speech or expression)."""
+    act = rf"\s+(?:\w+ly\s+)?(?:{_VERBS})\b" if speaking else r"(?:,\s|\s+(?!(?:and|or)\b)[a-z])"
+    found = {c for pat, c in names if re.match(rf"\W*{pat}{act}", clause, re.I)
              or re.match(rf"\W*(?:{_VERBS})\s+{pat}\b(?!['’]s)(?!\s+and\b)", clause, re.I)}
-    if not found:
-        found = {c for pat, c in names if re.search(rf"\b{pat}\s+(?:\w+ly\s+)?(?:{_VERBS})\b", clause, re.I)}
+    if not found:       # "Smiling, Jack says"
+        for pat, c in names:
+            m = re.search(rf"^(.*),\s+{pat}\s+(?:\w+ly\s+)?(?:{_VERBS})\b", clause, re.I)
+            if m and not _VERB.search(m.group(1)) and not _PRONOUN.search(m.group(1)):
+                found.add(c)
     return found.pop() if len(found) == 1 else None
 
 
@@ -133,8 +139,6 @@ def _clauses(text: str) -> List[str]:
 
 def _speakers(line: str, spans: List[Span], characters: List[str]) -> List[Optional[str]]:
     names = _names(characters)
-    narration = " ".join(line[a:b] for a, b in _gaps(line, spans))
-    mentioned = {c for pat, c in names if re.search(rf"\b{pat}\b", narration, re.I)}
     out: List[Optional[str]] = []
     for k, (start, end, _) in enumerate(spans):
         before = _clauses(line[spans[k - 1][1] if k else 0:start])
@@ -145,20 +149,36 @@ def _speakers(line: str, spans: List[Span], characters: List[str]) -> List[Optio
             who = _subject(lead, names)
         elif after and not after[0].rstrip().endswith(":"):   # "…" Jack says.
             who = _subject(after[0], names)
-        elif lead and not _SUBJECT_PRONOUN.match(lead):    # Jack smiles. "…"
-            who = _subject(lead, names)
+        elif lead:                                         # Jack smiles. "…"
+            who = _subject(lead, names, speaking=True)
         out.append(who)
-    # "…," Jack says. "…": one named person speaks the whole line
+    # "…," Jack says. "…": nobody else acts, so Jack speaks the whole line
     named = {w for w in out if w}
-    if len(named) == 1 and mentioned == named and not any(
-            _SUBJECT_PRONOUN.match(c) for a, b in _gaps(line, spans) for c in _clauses(line[a:b])):
-        out = [named.copy().pop()] * len(out)
+    if len(named) == 1:
+        clauses = [c for a, b in _gaps(line, spans) for c in _clauses(line[a:b])]
+        if all({_subject(c, names)} == named for c in clauses):
+            out = list(named) * len(out)
     return out
 
 
 def _gaps(line: str, spans: List[Span]) -> List[Tuple[int, int]]:
     edges = [0] + [e for s in spans for e in s[:2]] + [len(line)]
     return list(zip(edges[::2], edges[1::2]))
+
+
+def _is_narration(gap: str, names) -> bool:
+    """Every sentence outside the quotes reads as third-person narration or a
+    (stage direction). Anything else may be speech: better to letter too much
+    than to lose a line."""
+    for clause in _clauses(gap):
+        if not re.search(r"\w", re.sub(r"\([^()]*\)", "", clause)):
+            continue
+        if re.search(r"[!?]", clause) or _FIRST_SECOND.search(clause) or _CONTRACTION.search(clause):
+            return False
+        if not (_PRONOUN.search(clause) or _VERB.search(clause)
+                or any(re.search(rf"\b{pat}\b", clause, re.I) for pat, _ in names)):
+            return False
+    return True
 
 
 def quoted_speech(line: str, characters: List[str]) -> Optional[List[Tuple[Optional[str], str]]]:
@@ -170,16 +190,9 @@ def quoted_speech(line: str, characters: List[str]) -> Optional[List[Tuple[Optio
     spans = _spans(line)
     if not spans:
         return None
-    narration = " ".join(line[a:b] for a, b in _gaps(line, spans))
-    if re.search(r"\w", narration):
-        # «"Enjoy immediately." We've failed.» is speech quoting something:
-        # narration is third person, or a (stage direction)
-        if _FIRST_SECOND.search(narration):
-            return None
-        mentions = any(re.search(rf"\b{pat}\b", narration, re.I) for pat, _ in _names(characters))
-        if not (mentions or _PRONOUN.search(narration) or _VERB.search(narration)
-                or not re.search(r"\w", re.sub(r"\([^()]*\)", "", narration))):
-            return None
+    names = _names(characters)
+    if not all(_is_narration(line[a:b], names) for a, b in _gaps(line, spans)):
+        return None
     out: List[Tuple[Optional[str], str]] = []
     for (_, _, text), who in zip(spans, _speakers(line, spans, characters)):
         if out and out[-1][1].endswith(",") and text[:1].islower() and who in (None, out[-1][0]):
