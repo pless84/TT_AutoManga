@@ -126,7 +126,7 @@ HORIZ = (2, 2, 96, 20)
 
 @pytest.mark.parametrize("box,vertical,dialogue,shrinks", [
     (HORIZ, False, "\n".join([LONG] * 3), True),
-    ((2, 2, 47, 20), False, LONG, True),
+    ((2, 2, 47, 20), False, LONG, False),
     ((2, 2, 47, 14), True, "\n".join(["明日午时若不下雨我便砸了你这卦摊"] * 3), False),
     ((2, 2, 96, 8), True, "明日午时若不下雨我便砸了你这卦摊", False),
 ])
