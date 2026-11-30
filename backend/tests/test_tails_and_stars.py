@@ -109,6 +109,38 @@ def test_tails_stop_short_of_other_faces_and_balloons():
     assert tail_aim.tail_tip(el, far, [], [other], room, PAGE) is None
 
 
+FIRST = {"x": 5, "y": 22, "width": 30, "height": 8, "tailPosition": "bottom"}
+SECOND = {"x": 12, "y": 34, "width": 30, "height": 8, "tailPosition": "bottom"}
+ANN, BOB = (10, 5, 20, 18), (30, 5, 40, 18)
+WIDE = {"x": 2, "y": 22, "width": 46, "height": 8, "tailPosition": "bottom"}
+
+
+def test_a_blocked_balloon_is_joined_to_its_speakers_other_one():
+    els = [dict(WIDE), dict(SECOND)]
+    tail_aim.aim(els, [0, 0], {0: ANN, 1: BOB}, (0, 0, 50, 50), PAGE)
+    assert "tailTip" in els[0]
+    x, y = 12 + 30 * els[1]["tailTip"]["x"], 34 + 8 * els[1]["tailTip"]["y"]
+    assert 2 < x < 48 and 28 < y < 30.1        # at the first balloon's lower edge
+
+
+def test_nobody_is_joined_to_somebody_elses_balloon():
+    els = [dict(WIDE), dict(SECOND)]
+    tail_aim.aim(els, [1, 0], {0: ANN, 1: BOB}, (0, 0, 50, 50), PAGE)
+    assert "tailTip" not in els[1] and els[1]["tailPosition"] == "left"
+    # nor past another balloon, nor to one without a tail
+    els = [dict(WIDE), dict(SECOND)]
+    tail_aim.aim(els, [None, 0], {0: ANN, 1: BOB}, (0, 0, 50, 50), PAGE)
+    assert "tailTip" not in els[1]
+    between = {"x": 0, "y": 30.5, "width": 60, "height": 3}
+    assert tail_aim.join_tip(SECOND, WIDE, [], [between], PAGE) is None
+
+
+@pytest.mark.parametrize("a,b", [(FIRST, FIRST), (FIRST, dict(FIRST, x=5.5)), (FIRST, dict(SECOND, width=0)),
+                                 (FIRST, dict(SECOND, height=float("inf"))), (FIRST, dict(SECOND, y=90))])
+def test_balloons_that_cannot_be_joined(a, b):
+    assert tail_aim.join_tip(a, b, [], [], PAGE) is None
+
+
 @pytest.mark.parametrize("face", [(0, 41, 20, 49), (5, 43, 15, 47), (18, 41, 24, 49), (0, 0, 2, 2), (98, 98, 100, 100)])
 @pytest.mark.parametrize("w,h", [(20, 10), (0, 10), (3, 2)])
 def test_tips_are_always_valid(face, w, h):

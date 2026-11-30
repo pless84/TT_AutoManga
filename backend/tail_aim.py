@@ -98,11 +98,60 @@ def tail_tip(el: dict, face: Box, other_faces: Sequence[Box], other_balloons: Se
     return best[1] if best else None
 
 
+JOIN_INTO = 2.0         # a joining tail's tip goes this far into the other balloon
+JOIN_LONG = 120.0       # balloons further apart are not joined
+
+
+def join_tip(el: dict, to: dict, faces: Sequence[Box], other_balloons: Sequence[dict],
+             page: dict) -> Optional[Dict[str, float]]:
+    """``tailTip`` joining a balloon to another one of the same speaker: the
+    shortest clear way to its outline, or None."""
+    sx, sy = page["width"] / 100, page["height"] / 100
+    unit = page["width"] / 600
+    values = [unit, sy] + [b[k] for b in (el, to) for k in ("x", "y", "width", "height")]
+    if not all(math.isfinite(v) for v in values) or unit <= 0 or sy <= 0 \
+            or any(b[k] <= 0 for b in (el, to) for k in ("width", "height")):
+        return None
+    w, h, tw, th = el["width"] * sx, el["height"] * sy, to["width"] * sx, to["height"] * sy
+    cx, cy = el["x"] * sx + w / 2, el["y"] * sy + h / 2
+    ox, oy = to["x"] * sx + tw / 2, to["y"] * sy + th / 2
+    boxes = [(b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy) for b in faces]
+    best: Optional[Tuple[float, Dict[str, float]]] = None
+    for i in range(48):
+        a = math.tau * i / 48       # a point of the other balloon's outline, a little inside
+        tx = ox + math.cos(a) * max(0.0, tw / 2 - JOIN_INTO * unit)
+        ty = oy + math.sin(a) * max(0.0, th / 2 - JOIN_INTO * unit)
+        dist = math.hypot(tx - cx, ty - cy)
+        if dist < 1e-6:
+            continue
+        dx, dy = (tx - cx) / dist, (ty - cy) / dist
+        edge = 1 / math.hypot(dx / (w / 2), dy / (h / 2))
+        length = dist - edge
+        nx, ny = dx * edge / (w / 2) ** 2, dy * edge / (h / 2) ** 2
+        steep = (dx * nx + dy * ny) / math.hypot(nx, ny)
+        # it must arrive from outside: at the near side of the other balloon
+        arrives = -(dx * math.cos(a) * th + dy * math.sin(a) * tw) / math.hypot(math.cos(a) * th, math.sin(a) * tw)
+        if steep < STEEP or arrives < STEEP or not 3 * unit <= length <= JOIN_LONG * unit:
+            continue
+        way = [(cx + dx * t, cy + dy * t) for t in (edge + length * j / 24 for j in range(25))]
+        if any(b[0] <= x <= b[2] and b[1] <= y <= b[3] for x, y in way for b in boxes) or any(
+                _in_ellipse(b, x, y, sx, sy) for x, y in way[1:] for b in other_balloons):
+            continue
+        tip = {"x": round((tx - el["x"] * sx) / w, 3), "y": round((ty - el["y"] * sy) / h, 3)}
+        cost = length + 20 * unit * (2 - steep - arrives)
+        if all(TIP_MIN <= v <= TIP_MAX for v in tip.values()) and (best is None or cost < best[0]):
+            best = cost, tip
+    return best[1] if best else None
+
+
 def aim(els: List[dict], at: Sequence[Optional[int]], faces: Dict[int, Box], room: Box, page: dict) -> None:
     """Aim the tails (in place) of a panel's balloons: ``at`` is the index in
     ``faces`` of each balloon's speaker, None = unknown (left alone). A
+    balloon whose way to the face is blocked is joined to the one
+    right before or after it, if the same speaker says it and it has a tail. A
     speaker who is not among several people, or can't be pointed at past
     them, gets no tail: a tail at the wrong person is worse."""
+    lost = []
     for i, (el, who) in enumerate(zip(els, at)):
         if who is None:
             continue
@@ -112,5 +161,18 @@ def aim(els: List[dict], at: Sequence[Optional[int]], faces: Dict[int, Box], roo
             tip = tail_tip(el, faces[who], rest, els[:i] + els[i + 1:], room, page)
         if tip:
             el["tailTip"] = tip
+        elif who in faces:
+            lost.append(i)
         elif rest and el.get("tailPosition") in ("top", "bottom"):
             el["tailPosition"] = "left"         # draws no tail
+    for i in lost + lost[::-1]:                 # chains, in either direction
+        el = els[i]
+        for j in (i - 1, i + 1):
+            if "tailTip" not in el and 0 <= j < len(els) and at[j] == at[i] and "tailTip" in els[j]:
+                tip = join_tip(el, els[j], list(faces.values()),
+                               [b for k, b in enumerate(els) if k not in (i, j)], page)
+                if tip:
+                    el["tailTip"] = tip
+    for i in lost:
+        if "tailTip" not in els[i] and len(faces) > 1 and els[i].get("tailPosition") in ("top", "bottom"):
+            els[i]["tailPosition"] = "left"
