@@ -250,6 +250,7 @@ PANEL_MARGIN = 0.05     # balloons keep this fraction of the panel clear on ever
 BUBBLE_GAP = 2.0        # % of the page between balloons of one panel
 TAIL = 0.15             # height of a balloon's tail, of its shorter side (draw_bubble: 0.12 * 1.2)
 SQUEEZE = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3)   # heights tried, of the full one
+MAX_FIT_CHARS = 2000    # longer dialogue of one panel is not fitted (slow, and hopeless)
 MIN_ROOM = 20.0         # % of the page: a panel (mostly) off the page still gets this much width
 
 
@@ -296,7 +297,7 @@ def _place_bubbles(els: List[dict], slot: dict, page: dict, opts: dict, reading:
     gap, rows = BUBBLE_GAP, [[el] for el in els]
     if needs(rows, gap) > room_h:
         rows = _shelves(els, room_w)
-    if needs(rows, gap) > room_h > 0:
+    if needs(rows, gap) > room_h > 0 and sum(len(el["text"]) for el in els) <= MAX_FIT_CHARS:
         layouts = [rows]
         if horizontal:
             wide = [[el] for el in widened()]
@@ -307,9 +308,14 @@ def _place_bubbles(els: List[dict], slot: dict, page: dict, opts: dict, reading:
                 layouts.append(wide)
         if layouts:
             gap = 0.5
-            rows = min((_squeeze(r, lambda rs: needs(rs, gap), room_h, page) for r in layouts),
-                       key=lambda r: (_unfit(r, page), max(0.0, needs(r, gap) - room_h),
-                                      -min(el["fontSize"] for row in r for el in row)))
+            tried = []
+            for layout in layouts:
+                small = _squeeze(layout, lambda rs: needs(rs, gap), room_h, page)
+                score = (_unfit(small, page), max(0.0, needs(small, gap) - room_h))
+                tried.append((score, -min(_fitted_size(el, page) or 0 for row in small for el in row), small))
+                if close and score == (0, 0.0):
+                    break
+            rows = min(tried, key=lambda t: t[:2])[2]
         for el, placed in zip(els, (el for row in rows for el in row)):
             if placed is not el:
                 el.update(placed)
@@ -330,6 +336,8 @@ def _place_bubbles(els: List[dict], slot: dict, page: dict, opts: dict, reading:
                 el["x"], el["y"] = round(x, 2), round(y, 2)
                 x += el["width"] + 1.0
         y += max(el["height"] for el in row) + gap
+    for el in els:          # a stack taller than the page overlaps itself rather than leave it
+        el["y"] = max(1.0, round(min(el["y"], 99.0 - el["height"]), 2))
 
 
 def _fitted_size(el: dict, page: dict) -> Optional[float]:
@@ -356,8 +364,10 @@ def _squeezed(el: dict, full: dict, ratio: float, page: dict) -> dict:
     size = _fitted_size(small, page)
     if size is None:
         return el
-    # font sizes are whole pixels at each scale: round down
-    return dict(small, fontSize=min(full["fontSize"], int(size * 3) / 3))
+    # store the size it is drawn at, for the editor (which doesn't shrink text),
+    # unless the renderer would shrink it again from there
+    stored = dict(small, fontSize=min(full["fontSize"], int(size)))
+    return stored if _fitted_size(stored, page) == stored["fontSize"] else small
 
 
 def _squeeze(rows, needs, room_h: float, page: dict) -> List[List[dict]]:

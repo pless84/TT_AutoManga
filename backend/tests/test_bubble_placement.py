@@ -1,6 +1,7 @@
 """Auto balloons stay inside their panel, and Latin text never gets full-width
 curly quotes."""
 import itertools
+import time
 
 import pytest
 from PIL import ImageFont
@@ -120,12 +121,46 @@ def test_dialogue_that_cannot_fit_spills():
     assert all(_fits(b) for b in balloons)
 
 
-def test_squeezed_balloon_stores_the_size_it_is_drawn_at():
-    slot = {"kind": "custom", "elements": [
-        {"type": "image-slot", "x": 2, "y": 2, "width": 96, "height": 20}]}
-    _, balloons = _page("\n".join([LONG] * 3), slot, False, n=1)
-    assert any(b["fontSize"] < 14 for b in balloons)
-    assert all(_fits(b) for b in balloons)
+HORIZ = (2, 2, 96, 20)
+
+
+@pytest.mark.parametrize("box,vertical,dialogue,shrinks", [
+    (HORIZ, False, "\n".join([LONG] * 3), True),
+    ((2, 2, 47, 20), False, LONG, True),
+    ((2, 2, 47, 14), True, "\n".join(["明日午时若不下雨我便砸了你这卦摊"] * 3), False),
+    ((2, 2, 96, 8), True, "明日午时若不下雨我便砸了你这卦摊", False),
+])
+def test_squeezed_balloon_is_drawn_at_its_stored_size(box, vertical, dialogue, shrinks):
+    slot = dict(zip(("x", "y", "width", "height"), box), type="image-slot")
+    _, balloons = _page(dialogue, {"kind": "custom", "elements": [slot]}, vertical, n=1)
+    if shrinks:
+        assert any(b["fontSize"] < 14 for b in balloons)
+    for b in balloons:
+        size = _fitted_size(b, PAGE)
+        assert size >= 0.5 * 14             # never shrunk a second time
+        assert b["fontSize"] in (14, size)
+
+
+def test_stack_taller_than_the_page_stays_on_it():
+    panels = [{"id": "p", "scene": "s", "image": "x", "dialogue": "\n".join([LONG] * 3)}]
+    slot = {"type": "image-slot", "x": 2, "y": 2, "width": 47, "height": 47}
+    page, _ = build_page({"template": {"kind": "custom", "elements": [slot]}, "panel_ids": ["p"],
+                          "bubbles": {"vertical": False, "fontSize": 60}}, {"panels": panels})
+    for b in page["elements"]:
+        if b["type"] == "bubble":
+            assert b["y"] >= 1 and b["y"] + b["height"] <= 99.01
+
+
+def test_closeup_stays_slim_when_that_fits():
+    slot = {"type": "image-slot", "x": 2, "y": 2, "width": 47, "height": 23}
+    _, (b,) = _page(LONG, {"kind": "custom", "elements": [slot]}, False, shot="close-up", n=1)
+    assert b["width"] <= 47 * 0.6 + 0.01 and _inside(b, slot) and _fits(b)
+
+
+def test_huge_dialogue_stays_fast():
+    start = time.monotonic()
+    _page("你好" * 5000, {"kind": "builtin", "id": "manga-6"}, False, n=1)
+    assert time.monotonic() - start < 3
 
 
 @pytest.mark.parametrize("box", [(5, -25, 60, 24), (5, 99.2, 60, 24), (99.5, 10, 30, 30),
