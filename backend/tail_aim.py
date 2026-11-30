@@ -13,6 +13,7 @@ MIN_LENGTH = 10.0       # a shorter tail doesn't show
 LONG = 90.0             # a longer way to the face is only partly drawn
 CLEAR = 4.0             # kept between the tip and the face
 STEP = 3.0
+MAX_STEPS = 400         # points checked along one way, however long
 STEEP = 0.45            # cosine between a tail and the outline's normal: flatter looks like a glitch
 # points of a face box aimed at, best first: mouth, chin, cheeks, jaw, hair
 TARGETS = ((0.5, 0.8), (0.5, 1.1), (0.15, 0.7), (0.85, 0.7), (0.2, 1.1), (0.8, 1.1), (0.5, 0.0))
@@ -32,7 +33,8 @@ def tail_tip(el: dict, face: Box, other_faces: Sequence[Box], other_balloons: Se
     sx, sy = page["width"] / 100, page["height"] / 100
     unit = page["width"] / 600
     w, h = el["width"] * sx, el["height"] * sy
-    if w <= 0 or h <= 0:
+    if not all(math.isfinite(v) for v in (unit, sy, w, h, el["x"], el["y"], *face, *room)) \
+            or unit <= 0 or sy <= 0 or w <= 0 or h <= 0:
         return None
     cx, cy = el["x"] * sx + w / 2, el["y"] * sy + h / 2
 
@@ -60,7 +62,7 @@ def tail_tip(el: dict, face: Box, other_faces: Sequence[Box], other_balloons: Se
             continue
         # the first point of the way that is in the face, near a balloon or off the panel
         stop, blocked = dist, False
-        n = max(1, int((dist - edge) / (STEP * unit)))
+        n = max(1, int(min(MAX_STEPS, (dist - edge) / (STEP * unit))))
         for i in range(n + 1):
             s = edge + (dist - edge) * i / n
             x, y = cx + dx * s, cy + dy * s

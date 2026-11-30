@@ -96,6 +96,13 @@ def test_tips_are_always_valid(face, w, h):
     assert tip is None or all(-2 <= v <= 3 for v in tip.values())
 
 
+@pytest.mark.parametrize("page", [{"width": 1, "height": 10 ** 12}, {"width": 600, "height": float("inf")},
+                                  {"width": 0, "height": 900}, {"width": -5, "height": 900}])
+def test_odd_page_sizes_are_quick(page):
+    el = {"x": 0, "y": 0, "width": 20, "height": 1}
+    tail_aim.tail_tip(el, (40, 90, 60, 99), [], [], (0, 0, 100, 100), page)
+
+
 # --- who is who -------------------------------------------------------------
 
 def test_parse():
@@ -199,6 +206,13 @@ def test_page_endpoints_ask_before_the_lock(monkeypatch):
     assert handler(project_id="p", req=ns(panel_ids=["a", "b", "c"], bubbles={})) == ["a", "c"]
     asked.clear()
     assert handler(project_id="p", req=ns(panel_ids=["a"], bubbles={"aimTails": False})) == []
+    # one entry's opt-out holds whatever the others want
+    for off in ({"aimTails": False}, {"mode": "none"}):
+        asked.clear()
+        assert handler(project_id="p", req=ns(add=[
+            ns(panel_ids=["a"], bubbles=off), ns(panel_ids=["c"], bubbles={})])) == ["c"]
+    asked.clear()
+    assert handler(project_id="p", req=ns(bubbles={"aimTails": False}, apply=True)) == []
 
 
 # --- stars ------------------------------------------------------------------

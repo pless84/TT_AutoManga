@@ -192,7 +192,11 @@ def _warm(project_id: str, req) -> None:
             logger.warning("face detection stopped after %d s", MAX_WARM_SECONDS)
             break
         faces_of(panel["image"])
-    if not any(_option(s, "aimTails") for s in specs):
+    asked = [s for s in specs if _auto(s) and _option(s, "aimTails")]
+    if wanted is not None:      # only the panels of entries that aim their tails
+        ids = {p for s in asked for p in s.panel_ids}
+        panels = [p for p in panels if p.get("id") in ids]
+    if not asked or not panels:
         return
     from . import speakers
     from .assembly import parse_dialogue
