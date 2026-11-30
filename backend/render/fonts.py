@@ -151,6 +151,16 @@ def _system_font(family: Optional[str], bold: bool) -> Optional[str]:
     return None
 
 
+def fonts_stamp() -> list:
+    """Names, mtimes and sizes of the lettering fonts in data/fonts: a font
+    added or replaced changes how text is laid out."""
+    try:
+        return sorted((p.name, p.stat().st_mtime_ns, p.stat().st_size)
+                      for p in _USER_FONT_DIR.iterdir() if p.is_file())
+    except OSError:
+        return []
+
+
 def _find_font(family: Optional[str], bold: bool = False) -> Optional[str]:
     try:
         stamp = _USER_FONT_DIR.stat().st_mtime_ns   # adding a font invalidates

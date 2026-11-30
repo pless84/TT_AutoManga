@@ -2,15 +2,20 @@
 auto dialogue bubbles. Deterministic, no LLM calls (the agent writes the
 story; this module only lays it out)."""
 import functools
+import hashlib
+import json
 import logging
 import re
+import threading
 import uuid
+from collections import OrderedDict
 from typing import Callable, Dict, List, Optional, Tuple
 
 from . import face_avoid, tail_aim
 from .prompting import pronouns_for_panel, resolve_blocks
 from .prose_dialogue import line_brings_somebody, quoted_speech, sentences
 from .render import bubbles
+from .render.fonts import fonts_stamp
 from .render.renderer import image_rects
 
 logger = logging.getLogger(__name__)
@@ -306,6 +311,7 @@ def build_page(spec: dict, project: dict,
 
     panels = {p.get("id"): p for p in project.get("panels", [])}
     blocks = block_reader(project)
+    fonts = fonts_stamp()
     reading = spec.get("reading", "rtl")
     panel_ids = spec.get("panel_ids") or []
 
@@ -343,19 +349,15 @@ def build_page(spec: dict, project: dict,
             parsed = [(who, t) for who, t, _ in said]
             speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
             opts = spec.get("bubbles") or {}
-            els = [_make_bubble(clean, slot, page, opts, shot=panel.get("shot"))
-                   for _, clean in parsed]
-            _place_bubbles(els, slot, page, opts, reading, panel.get("shot"))
             found, at = None, None
-            if els and faces_of and slot["type"] == "image" and not slot.get("rotation"):
+            if said and faces_of and slot["type"] == "image" and not slot.get("rotation"):
                 try:
                     found = faces_of(slot["src"])
                     if found and people_of and opts.get("aimTails", True):
                         at = _speaker_faces([whose for _, _, whose in said], panel, people_of(project, panel, found))
-                    if opts.get("avoidFaces", True):
-                        _avoid_faces(els, slot, page, opts, reading, panel.get("shot"), found, at)
-                except Exception as e:      # odd template data: keep the plain placement
-                    logger.warning("balloons not moved off faces: %s", e)
+                except Exception as e:
+                    logger.warning("speakers not looked for: %s", e)
+            els = _balloons([t for _, t in parsed], slot, page, opts, reading, panel.get("shot"), found, at, fonts)
             for (speaker, _, whose), el in zip(said, els):
                 if el:
                     speaker = speaker or (whose if isinstance(whose, str) else None)
@@ -377,6 +379,44 @@ def build_page(spec: dict, project: dict,
                 except Exception as e:
                     logger.warning("tails not aimed: %s", e)
     return page, warnings
+
+
+_placed: "OrderedDict[str, List[dict]]" = OrderedDict()     # what goes into placing a panel's balloons → them
+_placed_lock = threading.Lock()
+MAX_PLACED = 4096
+_NOT_GEOMETRY = ("id", "src", "originalSrc", "zIndex", "locked", "visible", "label")
+
+
+def _balloons(texts: List[str], slot: dict, page: dict, opts: dict, reading: str, shot: Optional[str],
+              faces, at: Optional[List[Optional[int]]], fonts) -> List[dict]:
+    """A panel's balloons, placed. Remembered by everything that decides
+    where they go, so a page built before the project lock (see
+    faces.detect_first) costs next to nothing under it."""
+    if not texts:
+        return []
+    avoid = bool(faces and opts.get("avoidFaces", True))
+    blob = json.dumps([texts, {k: v for k, v in slot.items() if k not in _NOT_GEOMETRY}, page["width"], page["height"],
+                       opts, reading, shot, faces if avoid else None, at if avoid else None, fonts],
+                      sort_keys=True, default=repr)
+    key = hashlib.sha256(blob.encode("utf-8", "surrogatepass")).hexdigest()
+    with _placed_lock:
+        known = _placed.get(key)
+        if known is not None:
+            _placed.move_to_end(key)
+    if known is None:
+        els = [_make_bubble(t, slot, page, opts, shot=shot) for t in texts]
+        _place_bubbles(els, slot, page, opts, reading, shot)
+        if avoid:
+            try:
+                _avoid_faces(els, slot, page, opts, reading, shot, faces, at)
+            except Exception as e:      # odd template data: keep the plain placement
+                logger.warning("balloons not moved off faces: %s", e)
+        known = [dict(el) for el in els]
+        with _placed_lock:
+            _placed[key] = known
+            while len(_placed) > MAX_PLACED:
+                _placed.popitem(last=False)
+    return [dict(el, id=uuid.uuid4().hex) for el in known]
 
 
 def _apply_dynamic_corners(slots: List[dict]) -> None:

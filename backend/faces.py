@@ -158,22 +158,27 @@ def known_faces(src: str) -> Optional[Faces]:
     return faces_of(src, detect=False)
 
 
-def detect_first(handler):
-    """For page-building endpoints: look for faces in the panels about to be
-    used BEFORE the handler (and its project lock) runs, so the slow part is
-    cached by then."""
+def detect_first(handler=None, *, specs=None):
+    """For page-building endpoints: look for faces and speakers in the panels
+    about to be used, and place the balloons, BEFORE the handler (and its
+    project lock) runs, so all the slow parts are remembered by then.
+    ``specs(project, req)``: the page specs the request builds (default: its
+    own, or its ``add`` entries)."""
+    if handler is None:
+        return functools.partial(detect_first, specs=specs)
+
     @functools.wraps(handler)
     def wrapper(*args, **kwargs):
         try:
             if _model_stamp() is not None:
-                _warm(kwargs["project_id"], kwargs["req"])
+                _warm(kwargs["project_id"], kwargs["req"], specs)
         except Exception as e:
-            logger.debug("face detection not warmed: %s", e)
+            logger.debug("page not prepared: %s", e)
         return handler(*args, **kwargs)
     return wrapper
 
 
-def _warm(project_id: str, req) -> None:
+def _warm(project_id: str, req, specs_of=None) -> None:
     from .storage.manager import storage
     specs = getattr(req, "add", None) or [req]
     wanted = None           # every panel (plan-pages)
@@ -193,11 +198,15 @@ def _warm(project_id: str, req) -> None:
             break
         faces_of(panel["image"])
     asked = [s for s in specs if _auto(s) and _option(s, "aimTails")]
-    if wanted is not None:      # only the panels of entries that aim their tails
-        ids = {p for s in asked for p in s.panel_ids}
-        panels = [p for p in panels if p.get("id") in ids]
-    if not asked or not panels:
-        return
+    if asked:
+        _warm_people(project, panels if wanted is None else
+                     [p for p in panels if p.get("id") in {i for s in asked for i in s.panel_ids}])
+    if panels:
+        _warm_pages(project, specs_of(project, req) if specs_of else
+                    [s.model_dump() for s in specs if _auto(s) and hasattr(s, "model_dump")])
+
+
+def _warm_people(project: dict, panels: list) -> None:
     from . import speakers
     from .assembly import block_reader, names_a_speaker
     blocks = block_reader(project)
@@ -210,6 +219,21 @@ def _warm(project_id: str, req) -> None:
             return
         if len(speakers.characters(panel)) == 1 or names_a_speaker(project, panel, blocks):
             speakers.faces_by_name(project, panel, known_faces(panel["image"]), ask=True, until=until)
+
+
+def _warm_pages(project: dict, specs: list) -> None:
+    """Build the pages once, for the balloon placements assembly remembers."""
+    from .assembly import build_page
+    from .speakers import known_faces_by_name
+    until = time.monotonic() + MAX_WARM_SECONDS
+    for spec in specs:
+        if time.monotonic() > until:
+            logger.warning("placing balloons stopped after %d s", MAX_WARM_SECONDS)
+            return
+        try:
+            build_page(spec, project, known_faces, known_faces_by_name)
+        except Exception as e:      # the handler reports it
+            logger.debug("page not prepared: %s", e)
 
 
 def _option(spec, name: str) -> bool:

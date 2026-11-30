@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from ...render import render_page
 from ...render.export_service import export_pages
+from ...render.fonts import fonts_stamp
 from ...render.resolve import ref_stamp
 from ...services.generation import ref_to_dataurl
 from ..export_options import ExportOptionsMixin
@@ -75,22 +76,11 @@ class _PreviewCache:
 preview_cache = _PreviewCache(PREVIEW_CACHE_BYTES)
 
 
-def _fonts_stamp() -> list:
-    """Names, mtimes and sizes of the lettering fonts in data/fonts: a font
-    added or replaced changes how the text renders, so it is a new key."""
-    from ...render import fonts
-    try:
-        return sorted((p.name, p.stat().st_mtime_ns, p.stat().st_size)
-                      for p in fonts._USER_FONT_DIR.iterdir() if p.is_file())
-    except OSError:
-        return []
-
-
 def _preview_key(page: Dict[str, Any], scale: float, fmt: str, quality: int) -> str:
     stamps = sorted({json.dumps(ref_stamp(el.get(k), assets()))
                      for el in page.get("elements", []) if isinstance(el, dict)
                      for k in ("src", "originalSrc") if isinstance(el.get(k), str)})
-    blob = json.dumps([page, scale, fmt, quality, stamps, _fonts_stamp()], sort_keys=True,
+    blob = json.dumps([page, scale, fmt, quality, stamps, fonts_stamp()], sort_keys=True,
                       separators=(",", ":"), default=str)
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()
 
