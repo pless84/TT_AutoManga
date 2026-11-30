@@ -20,6 +20,37 @@ ROW_BUCKET = 5.0    # % of page height; slots whose y falls in the same
 # (prevents ordinary colons like "时间：下午" from being misread).
 SPEAKER_RE = re.compile(r"^\s*([^:：\n]{1,24}?)\s*[:：]\s*(.+)$")
 
+# Where a plain line splits into balloons: after sentence punctuation.
+_BREAK = re.compile(r"(?<=[。！？!?])(?!…)|(?<=…)(?!…)")
+# The same without CJK, with closing quotes kept on the sentence they end
+# ("Wait!" is one balloon): a quote right after the punctuation closes.
+_LATIN_BREAK = re.compile(
+    r"(?:(?<=[!?])(?!…)|(?<=…)(?!…))(?![!?…]{0,8}[\"'”’]{1,2}(?:[\s.,;:!?…—–)\]}*~♪-]|$))"
+    r"|(?:(?<=[!?…][\"'”’])|(?<=[!?…][\"'”’]{2}))(?=\s|$)")
+_QUOTE_ONLY = re.compile(r"[\s)\]}*~♪]*[\"'”’][\s\"'”’)\]}*~♪]*")
+
+
+def _plain_pieces(seg: str) -> List[str]:
+    """The balloon texts of a plain line; CJK lines split as they always did,
+    except that a star closing *emphasis!* stays with its sentence."""
+    cjk = bubbles.has_cjk(seg)
+    out: List[str] = []
+    for p in (_BREAK if cjk else _LATIN_BREAK).split(seg):
+        if out and p.startswith("*") and _open_emphasis("".join(out)):
+            end = 1 + len(re.match(r"(?:[\"'”’]{1,2}(?=\s|$))?", p[1:]).group(0))     # "*Wait!*"
+            out[-1] += p[:end]
+            p = p[end:]
+        if out and not cjk and _QUOTE_ONLY.fullmatch(p):
+            out[-1] += p        # "Wait! " : no balloon for the quote alone
+        elif p.strip():
+            out.append(p)
+    return out
+
+
+def _open_emphasis(text: str) -> bool:
+    """The text ends inside *emphasis that is not closed yet."""
+    return text.count("*") % 2 == 1 and bool(_OPEN_STAR.match(text, text.rfind("*")))
+
 
 def split_speaker(line, characters):
     """Split a dialogue line into (speaker-or-None, clean text)."""
@@ -55,19 +86,18 @@ _ANY_PAIR = re.compile(r"\*([^*\n]+)\*")
 
 
 def _paired_stars(texts: List[str]) -> List[str]:
-    """``**x**`` as ``*x*``, and an emphasis that was split over several
-    balloons closed and reopened in each."""
-    out = [_DOUBLE.sub(r"*\1*", t) for t in texts]
+    """An emphasis that was split over several balloons, closed and reopened
+    in each."""
+    out = list(texts)
     open_ = False
     for i, t in enumerate(out):
         if open_:
             t = re.sub(r"^\s*", lambda m: m.group(0) + "*", t, count=1)
             open_ = False
-        if t.count("*") % 2:
-            last = t.rfind("*")
+        if _open_emphasis(t):
             later = next((u for u in out[i + 1:] if "*" in u), "")
             first = later.find("*")
-            if _OPEN_STAR.match(t, last) and later.count("*") % 2 and _CLOSE_STAR.match(later, first):
+            if later.count("*") % 2 and _CLOSE_STAR.match(later, first):
                 t, open_ = t + "*", True
         out[i] = t
     return out
@@ -94,14 +124,14 @@ def _dialogue_parts(text, characters, max_bubbles):
     out: List[tuple] = []
     quotation = 0
     for seg in (s.strip() for s in re.split(r"[\n]+", text) if s.strip()):
+        seg = _DOUBLE.sub(r"*\1*", seg)
         quoted = quoted_speech(seg, characters)
         if quoted is not None:
             for who, speech in quoted:
                 quotation += 1
                 out.extend((who, s, quotation) for s in sentences(speech))
             continue
-        out.extend((None, p, None)
-                   for p in re.split(r"(?<=[。！？!?])(?![…*])|(?<=…)(?![…*])|(?<=[。！？!?…]\*)(?!\*)", seg) if p.strip())
+        out.extend((None, p, None) for p in _plain_pieces(seg))
     while len(out) > max_bubbles:
         i = next((i for i in range(len(out) - 1, 0, -1)
                   if out[i][2] is not None and out[i][2] == out[i - 1][2]), None)

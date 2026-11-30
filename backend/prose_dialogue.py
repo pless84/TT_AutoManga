@@ -76,7 +76,7 @@ def _close_single(line: str, i: int, nested: bool) -> Optional[int]:
         elif line[j] != "‘" and not line[j - 1].isspace() and _ends(line, j):
             if depth:
                 depth -= 1
-            elif (line[i + 1:j].rstrip("*")[-1:] or " ") in _SPEECH_END + _QUOTES:
+            elif line[:j].rstrip("*")[-1] in _SPEECH_END + _QUOTES:
                 return j
     return None
 
