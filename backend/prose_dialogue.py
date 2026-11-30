@@ -6,7 +6,7 @@ belongs in a balloon. :func:`quoted_speech` finds it, conservatively: a line
 it does not recognise as prose (no quotes, ``Name: text``, a scare-quoted
 word, CJK) is left to the caller as it is."""
 import re
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .render.bubbles import has_cjk
 
@@ -142,7 +142,90 @@ def _clauses(text: str) -> List[str]:
     return [c for c in re.split(r"(?<=[.!?])\s+", text.strip()) if re.search(r"\w", c)]
 
 
-def _speakers(line: str, spans: List[Span], characters: List[str]) -> List[Optional[str]]:
+# somebody else a later "she" or "he" may mean: "the nurse", mom, two women
+_KIN = re.compile(r"\b(?:mom|mum|mommy|mummy|mama|mother|dad|daddy|papa|father|grand(?:ma|pa|mother|father)|granny|"
+                  r"aunt(?:ie|y)?|uncle|sister|brother|sis|bro|ma['’]?am|sir|madam|miss|mister|doctor|nurse|officer)\b", re.I)
+_SOMEBODY = re.compile(r"\b(?:the|an?|another|any\w+|every\w+|some\w*|one|two|three|four|five|several|many|both|his|her|"
+                       r"their|my|your|our|this|that|these|those|who|"
+                       r"(?:wo)?m[ae]n|girls?|boys?|lad(?:y|ies)|people|guys?|\w+(?:nurses|waiters?|guards?))\b", re.I)
+# "smiles" may be a reaction to the quote before it; "says" can't
+_EXPRESSION = re.compile(r"chuckl|giggl|grin|groan|gasp|laugh|sigh|smil|sob|breath|cr(?:y|ies|ied)|think|thought|wonder|"
+                         r"snap|whimper|growl|hiss|tell|told|call|interrupt|beg", re.I)
+_SAYS = re.compile(rf"\W*(she|he)\s+(?:\w+ly\s+)?({_VERBS})\b", re.I)
+_SAYS_INVERTED = re.compile(rf"\W*({_VERBS})\s+(she|he)\b(?!['’])", re.I)
+
+
+# the sentence before a quote does nothing but speak or smile: more ("She asks
+# for help.") is usually what the quote answers
+_BARE = re.compile(rf"\W*(?:(?:she|he)\s+(?:\w+ly\s+)?(?:{_VERBS})|(?:{_VERBS})\s+(?:she|he))"
+                   r"(?:,?\s+\w+ly)?\s*[.…]?\s*$", re.I)
+_ASKING = re.compile(r"\b(?:ask|offer|beg|demand|call|wonder|plead|interrupt|tell|told|tease|warn)", re.I)
+
+
+def brings_somebody(text: str, characters: List[str]) -> bool:
+    """The narration mentions people (or may: any noun with an article)
+    besides these characters."""
+    for pat, _ in _names(characters):
+        text = re.sub(rf"\b{pat}\b", "X", text, flags=re.I)
+    return bool(_SOMEBODY.search(text) or _KIN.search(text) or re.search(r"(?<=[^\s.!?…]\s)[A-ZÀ-Þ]\w+", text)
+                or re.match(r"\s*(?!(?:He|She|They|X)\b)[A-ZÀ-Þ]\w*(?<!ing)\s", text))
+
+
+def line_brings_somebody(line: str, characters: List[str]) -> bool:
+    """brings_somebody for a line of dialogue: its narration, and whom the
+    speech addresses (Mom?)."""
+    spans = _spans(line) if len(line) <= MAX_LINE else []
+    if _KIN.search(line):
+        return True
+    if spans:
+        return any(brings_somebody(line[a:b], characters) for a, b in _gaps(line, spans))
+    return not is_labelled(line, characters) and brings_somebody(line, characters)
+
+
+def _pronoun_speaker(clause: str, said: str, alone: bool, pronouns: Dict[str, str]) -> Optional[str]:
+    """Whom "she says" means; "she smiles" only after "…," or as the line's
+    only sentence (``alone``)."""
+    if _SECOND_ACTOR.search(clause):
+        return None
+    m = _SAYS.match(clause)
+    who, verb = m.groups() if m else (None, None)
+    if not m:
+        m = _SAYS_INVERTED.match(clause)
+        verb, who = m.groups() if m else (None, None)
+    if not m or _EXPRESSION.match(verb) and not (alone or said.rstrip().endswith(",")):
+        return None
+    return pronouns.get(who.lower())
+
+
+def _by_pronoun(line: str, spans: List[Span], characters: List[str], k: int,
+                pronouns: Dict[str, str]) -> Optional[str]:
+    start, end, said = spans[k]
+    before = _clauses(line[spans[k - 1][1] if k else 0:start])
+    after = _clauses(line[end:spans[k + 1][0] if k + 1 < len(spans) else len(line)])
+    lead = before[-1] if before else ""
+    if any(_KIN.search(t) for _, _, t in spans[:k + 1]) or any(
+            brings_somebody(line[a:b], characters) for a, b in _gaps(line, spans)[:k]):
+        return None
+    if any(brings_somebody(c, characters) for c in before[:-1]):
+        return None
+    if lead.rstrip()[-1:] in (",", ":"):                # she says, "…"
+        return _pronoun_speaker(lead, "", False, pronouns)
+    if after and not after[0].rstrip().endswith(":"):   # "…" she says.
+        if brings_somebody(lead, characters):
+            return None
+        return _pronoun_speaker(after[0], said, False, pronouns)
+    if after or len(before) != 1 or not _BARE.match(lead):
+        return None
+    if k == 0:                                          # She smiles. "…"
+        return None if _ASKING.search(lead) else _pronoun_speaker(lead, "", len(spans) == 1, pronouns)
+    # "…," she says. "…": hers, unless it may be the answer
+    if k + 1 < len(spans) or spans[k - 1][2].rstrip(_QUOTES + "*")[-1:] == "?" or _ASKING.search(lead):
+        return None
+    return _pronoun_speaker(lead, spans[k - 1][2], False, pronouns)
+
+
+def _speakers(line: str, spans: List[Span], characters: List[str],
+              pronouns: Dict[str, str]) -> List[Optional[str]]:
     names = _names(characters)
     out: List[Optional[str]] = []
     for k, (start, end, _) in enumerate(spans):
@@ -158,11 +241,14 @@ def _speakers(line: str, spans: List[Span], characters: List[str]) -> List[Optio
             who = _subject(lead, names, speaking=True)
         out.append(who)
     # "…," Jack says. "…": nobody else acts, so Jack speaks the whole line
+    # (but of "…" "…" with nothing in between, the two are usually two people)
     named = {w for w in out if w}
-    if len(named) == 1:
+    if len(named) == 1 and all(re.search(r"\w", line[a:b]) for a, b in _gaps(line, spans)[1:-1]):
         clauses = [c for a, b in _gaps(line, spans) for c in _clauses(line[a:b])]
         if all({_subject(c, names)} == named for c in clauses):
             out = list(named) * len(out)
+    if pronouns:
+        out = [who or _by_pronoun(line, spans, characters, k, pronouns) for k, who in enumerate(out)]
     return out
 
 
@@ -188,9 +274,11 @@ def _is_narration(gap: str, names) -> bool:
     return True
 
 
-def quoted_speech(line: str, characters: List[str]) -> Optional[List[Tuple[Optional[str], str]]]:
+def quoted_speech(line: str, characters: List[str],
+                  pronouns: Optional[Dict[str, str]] = None) -> Optional[List[Tuple[Optional[str], str]]]:
     """``(speaker or None, text)`` for each piece of speech quoted in a prose
-    line; None when the line is not prose (letter it as it is)."""
+    line; None when the line is not prose (letter it as it is). ``pronouns``
+    (``{"she": "Ann"}``) are those that fit one character of the panel."""
     characters = [c for c in characters or [] if isinstance(c, str) and c.strip()]
     if len(line) > MAX_LINE or not any(q in line for q in _OPEN) or has_cjk(line) or is_labelled(line, characters):
         return None
@@ -201,7 +289,7 @@ def quoted_speech(line: str, characters: List[str]) -> Optional[List[Tuple[Optio
     if not all(_is_narration(line[a:b], names) for a, b in _gaps(line, spans)):
         return None
     out: List[Tuple[Optional[str], str]] = []
-    for (_, _, text), who in zip(spans, _speakers(line, spans, characters)):
+    for (_, _, text), who in zip(spans, _speakers(line, spans, characters, pronouns or {})):
         if out and out[-1][1].endswith(",") and text[:1].islower() and who in (None, out[-1][0]):
             out[-1] = (out[-1][0], f"{out[-1][1]} {text}")   # 'I think,' she says, 'we can.'
         else:

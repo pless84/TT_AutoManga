@@ -104,6 +104,46 @@ def _gender(block: str) -> Optional[str]:
     return None
 
 
+# "a tall woman", "mature man with a beard": what a block's first phrase is about
+_HEAD = re.compile(r"\s*(?:an?\s+)?(?:(?!(?:an?|the|his|her|of|from|with|for|to|in|who)\b)[\w-]+\s+){0,4}"
+                   r"(woman|lady|girl|man|gentleman|boy)(?=\s*$|\s+(?:with|in|aged|wearing|of|who|from)\b)", re.I)
+_WOMAN = re.compile(r"\b(?:woman|lady|girl)\b", re.I)
+_MAN = re.compile(r"\b(?:man|gentleman|boy)\b", re.I)
+
+
+def _told_gender(block: str) -> Optional[str]:
+    """"girl" / "boy" when a block clearly describes one, else None."""
+    counts = [c.lower() for c in _ANY_COUNT.findall(block)]
+    phrase = re.split(r"[,.;:]", block, maxsplit=1)[0]
+    m = _HEAD.match(phrase)
+    if counts:
+        told = {"1girl": "girl", "1boy": "boy"}.get(counts[0]) if len(counts) == 1 else None
+    elif m and not (_WOMAN.search(block) and _MAN.search(block)) and re.match(r"\s*(?:an?|\w*(?<!s))\s|\s*\w+\s*$", phrase):
+        told = "girl" if m.group(1).lower() in ("woman", "lady", "girl") else "boy"
+    else:
+        told = None
+    her, his = re.search(r"\b(?:she|her|hers)\b", block, re.I), re.search(r"\b(?:he|his|him)\b", block, re.I)
+    return None if told == "girl" and his or told == "boy" and her else told
+
+
+def pronouns_for_panel(project: Dict[str, Any], panel: Dict[str, Any],
+                       blocks: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """``{"she": name, "he": name}`` for the pronouns that fit exactly one of
+    the panel's characters, by what their blocks (``resolve_blocks``) say; {}
+    unless that is clear for every character."""
+    names = list({str(n).strip().lower(): str(n).strip() for n in panel.get("characters") or []
+                  if str(n).strip()}.values())
+    if blocks is None:
+        blocks = resolve_blocks(project) if names else {}
+    by: Dict[str, List[str]] = {"girl": [], "boy": []}
+    for name in names:
+        told = _told_gender(blocks.get(name.lower(), ""))
+        if told is None:
+            return {}
+        by[told].append(name)
+    return {p: by[g][0] for p, g in (("she", "girl"), ("he", "boy")) if len(by[g]) == 1}
+
+
 def _without_count(block: str) -> str:
     return ", ".join(p.strip() for p in block.split(",")
                      if p.strip() and not _COUNT_TAG.match(p))
