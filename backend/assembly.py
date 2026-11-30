@@ -197,10 +197,15 @@ def _dialogue_parts(text, characters, max_bubbles, pronouns=None):
             line = line if line == n else None
         out = out[:max_bubbles - 1] + [(who, merged, group, line, plain)]
     while len(out) < max_bubbles:       # room for more balloons: long ones split at full stops
-        halves = {}
-        for n, (_, t, group, _, plain) in enumerate(out):
+        halves: Dict[int, Optional[Tuple[str, str]]] = {}
+        others = set()          # lines a caption or an unknown name speaks: kept as they are
+        for n, (_, t, group, line, plain) in enumerate(out):
             named, said = split_speaker(t, characters) if group is None else (None, t)
-            if group is not None or plain and (named or not _OTHER_VOICE.search(t)):
+            if named:
+                others.discard(line)
+            elif group is None and _OTHER_VOICE.search(t):
+                others.add(line)
+            if group is not None or plain and line not in others:
                 halves[n] = _halves(t, len(t) - len(said))
         n = max((n for n, h in halves.items() if h), key=lambda n: len(out[n][1]), default=None)
         if n is None:
@@ -237,9 +242,13 @@ def names_a_speaker(project: dict, panel: dict, blocks: Callable) -> bool:
 
 LONG_LINE = 60          # characters; a longer balloon is split at a full stop
 SHORT_HALF = 12         # but not into anything shorter than this ("Good.")
-_FULL_STOP = re.compile(r"(?<=[^\s.])(?<!\.\.)\.[\"'”’)*]{0,3}\s+(?=[\"'“‘(*]{0,3}[A-ZÀ-Þ0-9])")
-_ABBREVIATION = re.compile(r"(?:^|[\s(\"'“‘*])(?:[A-Za-z]|(?:[A-Za-z]\.)+[A-Za-z]|Mr|Mrs|Ms|Mx|Dr|Prof|St|Sr|Jr|Lt|Col|Gen|"
-                           r"Capt|Sgt|Rev|Hon|Fr|Mt|No|vs|etc|approx|Inc|Ltd|Co|Ave|Blvd|Rd|ca|cf|al)$", re.I)
+_FULL_STOP = re.compile(r"(?<=[^\s.])(?<!\.\.)\.[\"'”’)*]{0,3}\s+(?=[\"'“‘(*]{0,3}[A-ZÀ-Þ])")
+_ABBREVIATION = re.compile(
+    r"(?:^|[\s(\"'“‘*])(?:[A-Za-z]|(?:[A-Za-z]{1,3}\.)+[A-Za-z]{1,2}|Mr|Mrs|Ms|Mx|Messrs|Mme|Mlle|Msgr|Dr|Prof|St|Sr|Jr|"
+    r"Lt|Col|Gen|Capt|Sgt|Cpl|Pvt|Maj|Cmdr|Cdr|Adm|Det|Insp|Supt|Gov|Sen|Rep|Pres|Sec|Rev|Hon|Fr|Mt|No|Nr|Vol|Ch|Ep|"
+    r"Fig|Pt|Op|Dept|Est|vs|etc|approx|Inc|Ltd|Co|Corp|Ave|Blvd|Rd|ca|cf|al|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|"
+    r"Dec|Mon|Tues?|Wed|Thurs?|Fri|Sat|Sun)$")      # as written: "in the sun." ends a sentence
+_ABBREVIATION_CAPS = re.compile(_ABBREVIATION.pattern, re.I)
 
 
 def _closed(text: str) -> bool:
@@ -255,10 +264,13 @@ def _halves(text: str, label: int = 0) -> Optional[Tuple[str, str]]:
     the full stop that balances it best, or None."""
     if len(text) - label <= LONG_LINE or len(text) > 2000 or bubbles.has_cjk(text):
         return None
+    abbreviation = _ABBREVIATION_CAPS if text[label:].isupper() else _ABBREVIATION
     best: Optional[Tuple[int, int]] = None
     for m in _FULL_STOP.finditer(text):
-        if min(m.end() - label, len(text) - m.end()) >= SHORT_HALF \
-                and not _ABBREVIATION.search(text[:m.start()]) and _closed(text[:m.end()]):
+        before, after = text[label:m.end()], text[m.end():]
+        if min(len(t.replace("*", "").strip()) for t in (before, after)) >= SHORT_HALF \
+                and not abbreviation.search(text[max(0, m.start() - 20):m.start()]) and _closed(text[:m.end()]) \
+                and (text.count("*") <= 2 or not _open_emphasis(before)):
             uneven = abs(m.end() * 2 - label - len(text))
             if best is None or uneven < best[0]:
                 best = uneven, m.end()
@@ -344,8 +356,9 @@ def build_page(spec: dict, project: dict,
                         _avoid_faces(els, slot, page, opts, reading, panel.get("shot"), found, at)
                 except Exception as e:      # odd template data: keep the plain placement
                     logger.warning("balloons not moved off faces: %s", e)
-            for (speaker, _), el in zip(parsed, els):
+            for (speaker, _, whose), el in zip(said, els):
                 if el:
+                    speaker = speaker or (whose if isinstance(whose, str) else None)
                     if speaker:
                         el["speaker"] = speaker
                         # two speakers in one panel: point each one's tail a

@@ -29,6 +29,14 @@ def _texts(line, n=3, cast=CAST):
     ("I thought we could... Well, I thought that we could just talk about it somehow", None),
     ("It costs 3.50 and version 2.0 is not any better than what we all had before it", None),
     ("It ends with a full stop and then nothing at all comes after it, that is all.", None),
+    ("I talked to Det. Morgan about the case that we all heard about last week", None),
+    ("The report came from Maj. Harrison and Cmdr. Riker after they left us all", None),
+    ("We were reading Vol. 2 of the series when somebody knocked on our old door", None),
+    ("We are meeting on Jan. 5 in the old harbor if the weather is good enough then", None),
+    ("She has a Ph.D. Nobody here has ever asked her about that in all these years", None),
+    ("I TALKED TO DET. MORGAN ABOUT THE CASE THAT WE ALL HEARD ABOUT LAST WEEK", None),
+    ("We lay there for hours and hours in the sun. Nobody said a single word.",
+     ["We lay there for hours and hours in the sun.", "Nobody said a single word."]),
     # quotes and brackets stay together
     ("She told me 'I can never go back there. Never again in my life' and left me", None),
     ("She told me (I can never go back there. Never again in my life) and left me", None),
@@ -39,6 +47,30 @@ def _texts(line, n=3, cast=CAST):
 def test_split(line, out):
     got = _texts(line)
     assert got == (out or [line.strip().removeprefix("Jack: ")])
+
+
+def test_a_caption_is_kept_whole_after_its_first_sentence():
+    late = "It was a very long night for all of them. The rain never stopped until the morning."
+    for who in ("CAPTION", "Bob"):
+        assert _texts(f"{who}: Later! {late}") == [f"{who}: Later!", late]
+
+
+def test_several_emphases_are_not_cut():
+    line = f"{A} *I mean it. Really so.* {B} *Bold one. And two.* {A}"
+    for t in _texts(line):
+        assert t.count("*") % 2 == 0
+
+
+@pytest.mark.parametrize("first", [f"{A} {B}", "Wait! You are late."])
+def test_the_second_piece_gets_the_speakers_side(first):
+    from backend.assembly import build_page
+    slot = {"type": "image-slot", "x": 2, "y": 2, "width": 96, "height": 47}
+    page, _ = build_page({"template": {"kind": "custom", "elements": [slot]}, "panel_ids": ["p"],
+                          "bubbles": {"vertical": False}},
+                         {"panels": [{"id": "p", "scene": "s", "image": "x", "characters": CAST,
+                                      "dialogue": f"Jack: {first}\nHellen: I am sorry."}]})
+    bs = [e for e in page["elements"] if e["type"] == "bubble"]
+    assert [(b["speaker"], b["tailPosition"]) for b in bs] == [("Jack", "left"), ("Jack", "left"), ("Hellen", "right")]
 
 
 def test_never_more_balloons_than_room():
