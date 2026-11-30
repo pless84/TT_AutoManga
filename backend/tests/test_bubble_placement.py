@@ -153,7 +153,7 @@ def test_stack_taller_than_the_page_stays_on_it():
 
 def test_closeup_stays_slim_when_that_fits():
     slot = {"type": "image-slot", "x": 2, "y": 2, "width": 47, "height": 23}
-    _, (b,) = _page(LONG, {"kind": "custom", "elements": [slot]}, False, shot="close-up", n=1)
+    _, (b,) = _page(LONG.replace(". ", ", "), {"kind": "custom", "elements": [slot]}, False, shot="close-up", n=1)
     assert b["width"] <= 47 * 0.6 + 0.01 and _inside(b, slot) and _fits(b)
 
 

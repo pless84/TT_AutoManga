@@ -231,6 +231,10 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   that its tail has a way to the face. Never at the cost of hiding more of a
   face, of reading order or of the panel's bounds. Needs `avoidFaces` and
   `aimTails` (both on by default).
+- **Long lines**: while a panel has fewer than 3 balloons, an auto balloon of
+  more than 60 characters is split at the full stop that balances it best (not
+  after an abbreviation, inside quotes or brackets, in CJK text, a caption or
+  an unknown speaker's line).
 - **Auto emphasis**: an auto balloon whose starred words read as emphasis
   (`*so*`, `**so**`; not `2 * 3 * 4`) gets `markup: "stars"`.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at
