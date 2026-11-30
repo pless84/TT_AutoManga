@@ -77,10 +77,11 @@ def _follows(a: dict, b: dict, ltr: bool) -> bool:
     oy = min(a["y"] + a["height"], b["y"] + b["height"]) - max(a["y"], b["y"]) + GAP
     if ox > 0 and oy > 0:
         return False
-    if b["y"] >= a["y"] + a["height"] / 2:              # lower: reads after
-        return True
-    # side by side: not clearly above, and on the reading side
-    return b["y"] > a["y"] - a["height"] / 2 and ox <= 0 and (b["x"] > a["x"]) is ltr
+    low = min(a["height"], b["height"])
+    if oy - GAP >= 0.5 * low - 1e-6:        # side by side: on the reading side, not mostly above
+        return (b["x"] > a["x"]) is ltr and b["y"] > a["y"] - 0.5 * low
+    # below
+    return b["y"] >= a["y"] + a["height"] / 2 and b["y"] + b["height"] > a["y"] + a["height"]
 
 
 def _apart(a: dict, b: dict) -> bool:

@@ -219,6 +219,10 @@ def test_follows():
     assert face_avoid._follows(el(0, 0), el(20, 0), True)
     assert not face_avoid._follows(el(0, 0), el(20, 0), False)
     assert not face_avoid._follows(el(0, 20), el(20, 0), True)      # clearly above
+    assert not face_avoid._follows(el(0, 20, 10, 30), el(20, 6, 10, 5), True)   # above a tall one
+    assert not face_avoid._follows(el(20, 0), el(0, 5), True)       # beside it, on the wrong side
+    assert not face_avoid._follows(el(20, 0, 10, 30), el(0, 20, 10, 5), True)
+    assert face_avoid._follows(el(0, 0, 10, 30), el(20, 2, 10, 5), True)
     assert not face_avoid._follows(el(0, 0), el(5, 5), True)        # overlapping
 
 

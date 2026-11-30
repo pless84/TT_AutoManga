@@ -202,8 +202,9 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   YOLOv8 face model exported by `scripts/export_face_detector.py`, e.g. from
   SwarmUI's `Models/yolov8/face_yolov8m.pt`; never downloaded), run with
   onnxruntime (requirements-inference.txt) on the CPU, ~0.3 s per new picture
-  (cached per file). Without it, placement ignores faces. Faces it misses, and
-  pictures stored as data URLs, are not avoided.
+  (cached per file; at most 60 s per request, later pictures are then not
+  avoided). Without it, placement ignores faces. Faces it misses, and
+  pictures stored as data URLs or in rotated slots, are not avoided.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at
   line edges are dropped; a word breaks between characters only when it is
   wider than the line. CJK text breaks between any two characters, as before
