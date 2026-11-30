@@ -1,12 +1,17 @@
 """Page assembly for the agent pipeline: template → page, slot filling,
 auto dialogue bubbles. Deterministic, no LLM calls (the agent writes the
 story; this module only lays it out)."""
+import logging
 import re
 import uuid
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
+from . import face_avoid
 from .prose_dialogue import quoted_speech, sentences
 from .render import bubbles
+from .render.renderer import image_rects
+
+logger = logging.getLogger(__name__)
 
 ROW_BUCKET = 5.0    # % of page height; slots whose y falls in the same
                     # bucket are treated as one row for reading order
@@ -88,9 +93,11 @@ def classify_bubble(text: str) -> str:
     return "speech"
 
 
-def build_page(spec: dict, project: dict) -> Tuple[dict, List[str]]:
+def build_page(spec: dict, project: dict,
+               faces_of: Optional[Callable] = None) -> Tuple[dict, List[str]]:
     """spec: {template, name, panel_ids, reading, bubbles, dynamic}.
-    Returns (page, warnings); does not persist."""
+    ``faces_of`` (image ref → faces.Faces or None) keeps auto balloons off
+    faces. Returns (page, warnings); does not persist."""
     warnings: List[str] = []
     elements, width, height = _resolve_template(spec.get("template") or {}, warnings)
     page = {"id": uuid.uuid4().hex, "name": spec.get("name") or "page",
@@ -143,6 +150,12 @@ def build_page(spec: dict, project: dict) -> Tuple[dict, List[str]]:
             els = [_make_bubble(clean, slot, page, opts, shot=panel.get("shot"))
                    for _, clean in parsed]
             _place_bubbles(els, slot, page, opts, reading, panel.get("shot"))
+            if els and faces_of and slot["type"] == "image" and not slot.get("rotation") \
+                    and opts.get("avoidFaces", True):
+                try:
+                    _avoid_faces(els, slot, page, opts, reading, panel.get("shot"), faces_of(slot["src"]))
+                except Exception as e:      # odd template data: keep the plain placement
+                    logger.warning("balloons not moved off faces: %s", e)
             for (speaker, _), el in zip(parsed, els):
                 if el:
                     if speaker:
@@ -338,6 +351,71 @@ def _place_bubbles(els: List[dict], slot: dict, page: dict, opts: dict, reading:
         y += max(el["height"] for el in row) + gap
     for el in els:          # a stack taller than the page overlaps itself rather than leave it
         el["y"] = max(1.0, round(min(el["y"], 99.0 - el["height"]), 2))
+
+
+def _face_boxes(slot: dict, page: dict, faces) -> List[tuple]:
+    """Face boxes of a slot's picture in % of the page, cut to the slot."""
+    ew, eh = slot["width"] / 100 * page["width"], slot["height"] / 100 * page["height"]
+    if ew <= 0 or eh <= 0 or not faces.width or not faces.height:
+        return []
+    (sx, sy, sw, sh), (dx, dy, dw, dh) = image_rects(slot, ew, eh, faces.width, faces.height)
+    if sw <= 0 or sh <= 0:
+        return []
+    out = []
+    for x0, y0, x1, y1 in faces.boxes:
+        px = [(dx + (x * faces.width - sx) / sw * dw) / ew for x in (x0, x1)]
+        py = [(dy + (y * faces.height - sy) / sh * dh) / eh for y in (y0, y1)]
+        a, b = max(0.0, px[0]), min(1.0, px[1])
+        c, d = max(0.0, py[0]), min(1.0, py[1])
+        if b > a and d > c:
+            out.append((slot["x"] + a * slot["width"], slot["y"] + c * slot["height"],
+                        slot["x"] + b * slot["width"], slot["y"] + d * slot["height"]))
+    return out
+
+
+FACE_MARGIN = 0.025     # balloons dodging a face may come this close to the panel's edge
+SMALL_TEXT = 12.0      # cost of shrinking text away, where hiding a whole main face costs 100
+FACE_SHAPES = ((1.0, 0.75), (0.85, 0.6), (0.85, 0.75), (0.85, 1.0))    # (font, width) tried, of the normal ones
+
+
+def _avoid_faces(els: List[dict], slot: dict, page: dict, opts: dict, reading: str,
+                 shot: Optional[str], faces) -> None:
+    """Move (and reshape) a panel's placed balloons (in place) off its faces."""
+    boxes = _face_boxes(slot, page, faces) if faces else []
+    if not boxes or sum(len(el["text"]) for el in els) > MAX_FIT_CHARS:
+        return
+    marked = face_avoid.make_faces(boxes)
+    if not any(face_avoid.covered(el, marked, page) for el in els):
+        return
+    mx, my = slot["width"] * FACE_MARGIN, slot["height"] * FACE_MARGIN
+    room = (max(1.0, slot["x"] + mx), max(1.0, slot["y"] + my),
+            min(99.0, slot["x"] + slot["width"] - mx), min(99.0, slot["y"] + slot["height"] - my))
+    room_w = room[2] - room[0]
+    shapes = []
+    for el in els:
+        keys = ("width", "height", "fontSize")
+        fs = opts.get("fontSize", 14)
+        if fs <= 0:
+            return
+        options = [(SMALL_TEXT * (1 - (_fitted_size(el, page) or fs) / fs), {k: el[k] for k in keys})]
+        for font, width in FACE_SHAPES:
+            size = fs if font == 1 else max(min(9, fs), min(fs, round(fs * font)))
+            wide = el["width"] * width if width < 1 else room_w
+            made = _make_bubble(el["text"], slot, page, dict(opts, fontSize=size), shot=shot,
+                                width=wide if el["direction"] == "horizontal" else None)
+            made["width"] = min(made["width"], room_w)
+            drawn = _fitted_size(made, page) if made["width"] >= 8 else None
+            if drawn is not None:
+                if drawn < size:        # store the size it is drawn at, for the editor
+                    stored = dict(made, fontSize=int(drawn))
+                    if _fitted_size(stored, page) != stored["fontSize"]:
+                        continue
+                    made, drawn = stored, stored["fontSize"]
+                options.append((SMALL_TEXT * (1 - drawn / fs) + 0.5, {k: made[k] for k in keys}))
+        shapes.append(options)
+    placed = face_avoid.arrange(els, shapes, marked, room, page, reading)
+    for el, new in zip(els, placed or ()):
+        el.update({k: (round(v, 2) if isinstance(v, float) else v) for k, v in new.items()})
 
 
 def _fitted_size(el: dict, page: dict) -> Optional[float]:

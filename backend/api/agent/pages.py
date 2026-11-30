@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ...assembly import build_page
+from ...faces import detect_first, known_faces
 from ...storage.manager import storage
 from ..project_lock import locked_project
 from ._common import find_page, load_or_404
@@ -23,18 +24,19 @@ class BuildPageRequest(BaseModel):
     name: Optional[str] = None
     panel_ids: List[str] = []
     reading: str = "rtl"            # rtl | ltr
-    bubbles: dict = {}              # {mode: auto|none, fontSize, vertical}
+    bubbles: dict = {}              # {mode: auto|none, fontSize, vertical, avoidFaces}
     dynamic: bool = False           # slant/deform frames for a cinematic feel
     dry_run: bool = False
 
 
 @router.post("/projects/{project_id}/pages")
+@detect_first
 @locked_project
 def build_page_endpoint(project_id: str, req: BuildPageRequest):
     project = load_or_404(project_id)
     try:
         page, warnings = build_page(req.model_dump(exclude={"dry_run"}),
-                                    project)
+                                    project, known_faces)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     saved = False
@@ -53,6 +55,7 @@ class ReplacePagesRequest(BaseModel):
 
 
 @router.post("/projects/{project_id}/pages/replace")
+@detect_first
 @locked_project
 def replace_pages(project_id: str, req: ReplacePagesRequest):
     """Add and remove pages in one save: POST .../pages for every entry of
@@ -66,7 +69,7 @@ def replace_pages(project_id: str, req: ReplacePagesRequest):
     built = []
     for i, entry in enumerate(req.add):
         try:
-            page, warnings = build_page(entry.model_dump(exclude={"dry_run"}), project)
+            page, warnings = build_page(entry.model_dump(exclude={"dry_run"}), project, known_faces)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=f"add[{i}]: {e}")
         built.append({"page": page, "warnings": warnings})
@@ -129,6 +132,7 @@ class PlanPagesRequest(BaseModel):
 
 
 @router.post("/projects/{project_id}/plan-pages")
+@detect_first
 @locked_project
 def plan_pages(project_id: str, req: PlanPagesRequest):
     """Heuristic pagination: chunk panels into pages (page = the narrative
@@ -169,7 +173,7 @@ def plan_pages(project_id: str, req: PlanPagesRequest):
                 {"template": entry["template"], "name": entry["name"],
                  "panel_ids": entry["panel_ids"], "reading": req.reading,
                  "bubbles": req.bubbles, "dynamic": req.dynamic},
-                project)
+                project, known_faces)
             pages = project.setdefault("composerPages", [])
             page["order"] = len(pages)
             pages.append(page)

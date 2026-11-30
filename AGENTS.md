@@ -193,6 +193,18 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   smaller `fontSize` is stored). Dialogue that still doesn't fit spills over
   the panel's bottom edge (its top edge at the page bottom) and may then cover
   a neighbour: shorten it or use a bigger slot.
+- **Balloons avoid faces** (`backend/faces.py`, `face_avoid.py`): with a face
+  detector installed, auto balloons of newly built pages move (and reshape,
+  or shrink a little) off the faces in their panel's picture, keeping reading
+  order; `tailPosition` is `top` or `bottom` by which side of the main face
+  they end on. `bubbles: {"avoidFaces": false}` turns it off for a page. The
+  detector is an optional file, `data/models/face-detector/model.onnx` (a
+  YOLOv8 face model exported by `scripts/export_face_detector.py`, e.g. from
+  SwarmUI's `Models/yolov8/face_yolov8m.pt`; never downloaded), run with
+  onnxruntime (requirements-inference.txt) on the CPU, ~0.3 s per new picture
+  (cached per file; at most 60 s per request, later pictures are then not
+  avoided). Without it, placement ignores faces. Faces it misses, and
+  pictures stored as data URLs or in rotated slots, are not avoided.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at
   line edges are dropped; a word breaks between characters only when it is
   wider than the line. CJK text breaks between any two characters, as before
