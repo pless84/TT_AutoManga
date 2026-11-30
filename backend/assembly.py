@@ -1,6 +1,7 @@
 """Page assembly for the agent pipeline: template → page, slot filling,
 auto dialogue bubbles. Deterministic, no LLM calls (the agent writes the
 story; this module only lays it out)."""
+import logging
 import re
 import uuid
 from typing import Callable, List, Optional, Tuple
@@ -9,6 +10,8 @@ from . import face_avoid
 from .prose_dialogue import quoted_speech, sentences
 from .render import bubbles
 from .render.renderer import image_rects
+
+logger = logging.getLogger(__name__)
 
 ROW_BUCKET = 5.0    # % of page height; slots whose y falls in the same
                     # bucket are treated as one row for reading order
@@ -147,8 +150,12 @@ def build_page(spec: dict, project: dict,
             els = [_make_bubble(clean, slot, page, opts, shot=panel.get("shot"))
                    for _, clean in parsed]
             _place_bubbles(els, slot, page, opts, reading, panel.get("shot"))
-            if els and faces_of and slot.get("src") and opts.get("avoidFaces", True):
-                _avoid_faces(els, slot, page, opts, reading, panel.get("shot"), faces_of(slot["src"]))
+            if els and faces_of and slot["type"] == "image" and not slot.get("rotation") \
+                    and opts.get("avoidFaces", True):
+                try:
+                    _avoid_faces(els, slot, page, opts, reading, panel.get("shot"), faces_of(slot["src"]))
+                except Exception as e:      # odd template data: keep the plain placement
+                    logger.warning("balloons not moved off faces: %s", e)
             for (speaker, _), el in zip(parsed, els):
                 if el:
                     if speaker:
@@ -388,15 +395,22 @@ def _avoid_faces(els: List[dict], slot: dict, page: dict, opts: dict, reading: s
     for el in els:
         keys = ("width", "height", "fontSize")
         fs = opts.get("fontSize", 14)
+        if fs <= 0:
+            return
         options = [(SMALL_TEXT * (1 - (_fitted_size(el, page) or fs) / fs), {k: el[k] for k in keys})]
         for font, width in FACE_SHAPES:
-            size = max(min(9, fs), round(fs * font))
+            size = fs if font == 1 else max(min(9, fs), min(fs, round(fs * font)))
             wide = el["width"] * width if width < 1 else room_w
             made = _make_bubble(el["text"], slot, page, dict(opts, fontSize=size), shot=shot,
                                 width=wide if el["direction"] == "horizontal" else None)
             made["width"] = min(made["width"], room_w)
             drawn = _fitted_size(made, page) if made["width"] >= 8 else None
             if drawn is not None:
+                if drawn < size:        # store the size it is drawn at, for the editor
+                    stored = dict(made, fontSize=int(drawn))
+                    if _fitted_size(stored, page) != stored["fontSize"]:
+                        continue
+                    made, drawn = stored, stored["fontSize"]
                 options.append((SMALL_TEXT * (1 - drawn / fs) + 0.5, {k: made[k] for k in keys}))
         shapes.append(options)
     placed = face_avoid.arrange(els, shapes, marked, room, page, reading)

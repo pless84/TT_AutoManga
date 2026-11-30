@@ -5,11 +5,13 @@ Runs a YOLOv8 face detector exported to ONNX (input 1x3x640x640, output
 downloaded: ``scripts/export_face_detector.py`` converts a
 ``face_yolov8*.pt`` such as the one SwarmUI keeps in ``Models/yolov8``.
 Without the model, onnxruntime or numpy there are simply no faces, and page
-assembly works as it does without this module. Nothing here raises.
+assembly works as it does without this module. Nothing here raises: a picture that can't be looked at
+has no known faces (remembered, so it is tried once).
 """
 import functools
 import logging
 import threading
+import time
 from collections import OrderedDict
 from typing import List, NamedTuple, Optional, Tuple
 
@@ -23,6 +25,7 @@ MIN_CONFIDENCE = 0.4
 MAX_IOU = 0.5
 MAX_FACES = 12
 MAX_CACHED = 4096
+MAX_WARM_SECONDS = 60       # detection time of one request; later pictures are built without faces
 
 Box = Tuple[float, float, float, float]     # x0, y0, x1, y1 in fractions of the picture
 
@@ -33,7 +36,8 @@ class Faces(NamedTuple):
     boxes: List[Box]
 
 
-_lock = threading.Lock()
+_lock = threading.Lock()            # the cache
+_detect_lock = threading.Lock()     # loading the model and detecting: one at a time
 _session = None
 _session_stamp: Optional[tuple] = None
 _cache: "OrderedDict[tuple, Faces]" = OrderedDict()     # (model, file stamp) → faces
@@ -51,21 +55,20 @@ def _load(stamp: tuple):
     """The session for this model file; None when it can't be loaded (tried
     once per file)."""
     global _session, _session_stamp
-    with _lock:
-        if _session_stamp != stamp:
-            _session, _session_stamp = None, stamp
-            try:
-                import numpy  # noqa: F401
-                import onnxruntime as ort
-                sess = ort.InferenceSession(str(MODEL_PATH), providers=["CPUExecutionProvider"])
-                shape = list(sess.get_inputs()[0].shape)
-                if shape[-2:] != [SIZE, SIZE]:
-                    raise ValueError(f"unexpected input shape {shape}")
-                _session = sess
-                logger.info("loaded face detector %s", MODEL_PATH)
-            except Exception as e:
-                logger.warning("no face detection: %s", e)
-        return _session
+    if _session_stamp != stamp:
+        _session, _session_stamp = None, stamp
+        try:
+            import numpy  # noqa: F401
+            import onnxruntime as ort
+            sess = ort.InferenceSession(str(MODEL_PATH), providers=["CPUExecutionProvider"])
+            shape = list(sess.get_inputs()[0].shape)
+            if shape[-2:] != [SIZE, SIZE]:
+                raise ValueError(f"unexpected input shape {shape}")
+            _session = sess
+            logger.info("loaded face detector %s", MODEL_PATH)
+        except Exception as e:
+            logger.warning("no face detection: %s", e)
+    return _session
 
 
 def _run(session, img):
@@ -103,9 +106,20 @@ def _detect(session, img) -> Faces:
     return Faces(iw, ih, boxes)
 
 
-def faces_of(src: str) -> Optional[Faces]:
+NONE = Faces(0, 0, [])
+
+
+def _cached(key) -> Optional[Faces]:
+    with _lock:
+        hit = _cache.get(key)
+        if hit is not None:
+            _cache.move_to_end(key)
+        return hit
+
+
+def faces_of(src: str, detect: bool = True) -> Optional[Faces]:
     """The faces of an image ref (asset or archive URL; cached per file), or
-    None when they are unknown."""
+    None when they are unknown. ``detect=False`` only looks in the cache."""
     try:
         stamp = _model_stamp()
         if stamp is None:
@@ -116,24 +130,32 @@ def faces_of(src: str) -> Optional[Faces]:
         if file is None:        # data: URLs and unknown refs
             return None
         key = (stamp, file)
-        with _lock:
-            hit = _cache.get(key)
-            if hit is not None:
-                _cache.move_to_end(key)
-                return hit
-        session = _load(stamp)
-        img = cached_resolver(asset_store)(src) if session else None
-        if img is None:
-            return None
-        found = _detect(session, img)
-        with _lock:
-            _cache[key] = found
-            while len(_cache) > MAX_CACHED:
-                _cache.popitem(last=False)
-        return found
+        found = _cached(key)
+        if found is None and detect:
+            with _detect_lock:
+                found = _cached(key)        # another request may have looked meanwhile
+                if found is None:
+                    found = NONE
+                    try:
+                        session = _load(stamp)
+                        img = cached_resolver(asset_store)(src) if session else None
+                        if img is not None:
+                            found = _detect(session, img)
+                    except Exception as e:
+                        logger.warning("face detection failed for %s: %s", src, e)
+                    with _lock:
+                        _cache[key] = found
+                        while len(_cache) > MAX_CACHED:
+                            _cache.popitem(last=False)
+        return None if found is NONE else found
     except Exception as e:
         logger.warning("face detection failed: %s", e)
         return None
+
+
+def known_faces(src: str) -> Optional[Faces]:
+    """faces_of for use under a project lock: never detects."""
+    return faces_of(src, detect=False)
 
 
 def detect_first(handler):
@@ -161,11 +183,16 @@ def _warm(project_id: str, req) -> None:
             return
     elif not _auto(req) or not getattr(req, "apply", False):
         return
+    until = time.monotonic() + MAX_WARM_SECONDS
     for panel in (storage.load_project(project_id) or {}).get("panels", []):
+        if time.monotonic() > until:
+            logger.warning("face detection stopped after %d s", MAX_WARM_SECONDS)
+            return
         if panel.get("image") and panel.get("dialogue") \
                 and (wanted is None or panel.get("id") in wanted):
             faces_of(panel["image"])
 
 
 def _auto(spec) -> bool:
-    return (getattr(spec, "bubbles", None) or {}).get("mode", "auto") != "none"
+    opts = getattr(spec, "bubbles", None) or {}
+    return opts.get("mode", "auto") != "none" and bool(opts.get("avoidFaces", True))

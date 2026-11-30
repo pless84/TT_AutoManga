@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ...assembly import build_page
-from ...faces import detect_first, faces_of
+from ...faces import detect_first, known_faces
 from ...storage.manager import storage
 from ..project_lock import locked_project
 from ._common import find_page, load_or_404
@@ -36,7 +36,7 @@ def build_page_endpoint(project_id: str, req: BuildPageRequest):
     project = load_or_404(project_id)
     try:
         page, warnings = build_page(req.model_dump(exclude={"dry_run"}),
-                                    project, faces_of)
+                                    project, known_faces)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     saved = False
@@ -69,7 +69,7 @@ def replace_pages(project_id: str, req: ReplacePagesRequest):
     built = []
     for i, entry in enumerate(req.add):
         try:
-            page, warnings = build_page(entry.model_dump(exclude={"dry_run"}), project, faces_of)
+            page, warnings = build_page(entry.model_dump(exclude={"dry_run"}), project, known_faces)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=f"add[{i}]: {e}")
         built.append({"page": page, "warnings": warnings})
@@ -173,7 +173,7 @@ def plan_pages(project_id: str, req: PlanPagesRequest):
                 {"template": entry["template"], "name": entry["name"],
                  "panel_ids": entry["panel_ids"], "reading": req.reading,
                  "bubbles": req.bubbles, "dynamic": req.dynamic},
-                project, faces_of)
+                project, known_faces)
             pages = project.setdefault("composerPages", [])
             page["order"] = len(pages)
             pages.append(page)

@@ -162,6 +162,7 @@ def test_endpoints_look_before_taking_the_lock(monkeypatch, tmp_path):
     assert handler(project_id="p", req=ns(panel_ids=["a", "b"], bubbles={})) == ["1"]
     seen.clear()
     assert handler(project_id="p", req=ns(panel_ids=["a"], bubbles={"mode": "none"})) == []
+    assert handler(project_id="p", req=ns(panel_ids=["a"], bubbles={"avoidFaces": False})) == []
     assert handler(project_id="p", req=ns(add=[ns(panel_ids=["c"], bubbles={})])) == ["3"]
     seen.clear()
     assert handler(project_id="p", req=ns(bubbles={}, apply=True)) == ["1", "3"]
@@ -174,3 +175,80 @@ def test_a_narrow_shape_is_found_beside_another_balloon():
     _, marked, balloons = _build(MID, [(0.14, 0.0, 0.48, 0.47), (0.53, 0.17, 0.89, 0.64)],
                                  box=(2, 34.67, 47, 30.67))
     assert len(balloons) == 2 and _hidden(balloons, marked) == 0
+
+
+@pytest.mark.parametrize("extra,opts", [
+    ({}, {"fontSize": 0}), ({"imageScale": "1.2"}, {}), ({"imageOffsetX": "a"}, {}),
+    ({"cropArea": [1]}, {}), ({"cropArea": {"x": None}}, {}), ({"cropArea": {"x": "0"}}, {}),
+])
+def test_odd_input_keeps_the_plain_placement(extra, opts):
+    slot = {"type": "image-slot", "x": 2, "y": 2, "width": 47, "height": 47, **extra}
+    spec = {"template": {"kind": "custom", "elements": [slot]}, "panel_ids": ["p"],
+            "bubbles": {"vertical": False, **opts}}
+    project = {"panels": [{"id": "p", "scene": "s", "image": "x", "dialogue": MID}]}
+    keys = ("x", "y", "width", "height")
+    plain, smart = (build_page(spec, project, f)[0] for f in
+                    (None, lambda src: faces.Faces(282, 423, [TOP_LEFT])))
+    assert [[e[k] for k in keys] for e in smart["elements"]] == [[e[k] for k in keys] for e in plain["elements"]]
+
+
+def test_template_pictures_and_rotated_slots_are_left_alone():
+    asked = []
+    for extra, image in (({"src": "t"}, None), ({"rotation": 5}, "x")):
+        slot = {"type": "image-slot", "x": 2, "y": 2, "width": 47, "height": 47, **extra}
+        build_page({"template": {"kind": "custom", "elements": [slot]}, "panel_ids": ["p"]},
+                   {"panels": [{"id": "p", "scene": "s", "image": image, "dialogue": "Hi"}]}, asked.append)
+    assert asked == []
+
+
+def test_reading_order_holds_between_all_balloons():
+    """Every later balloon follows every earlier one, not only its neighbour."""
+    for reading in ("ltr", "rtl"):
+        for boxes in ([MIDDLE], [TOP_LEFT, (0.5, 0.4, 0.9, 0.8)], [(0.3, 0.0, 0.7, 0.5)]):
+            _, marked, els = _build("Hi!\nNo!\nWhy?", boxes, box=(2, 2, 96, 30), reading=reading)
+            _, _, plain = _build("Hi!\nNo!\nWhy?", None, box=(2, 2, 96, 30), reading=reading)
+            if [e["x"] for e in els] != [e["x"] for e in plain]:
+                for a, b in itertools.combinations(els, 2):
+                    assert face_avoid._follows(a, b, reading == "ltr")
+
+
+def test_follows():
+    def el(x, y, w=10, h=10):
+        return {"x": x, "y": y, "width": w, "height": h}
+    assert face_avoid._follows(el(0, 0), el(0, 20), True)
+    assert face_avoid._follows(el(0, 0), el(20, 0), True)
+    assert not face_avoid._follows(el(0, 0), el(20, 0), False)
+    assert not face_avoid._follows(el(0, 20), el(20, 0), True)      # clearly above
+    assert not face_avoid._follows(el(0, 0), el(5, 5), True)        # overlapping
+
+
+def test_hidden_counts_each_spot_once():
+    (f,) = face_avoid.make_faces([(0, 0, 10, 10)])
+    el = {"x": -20, "y": -20, "width": 50, "height": 50}
+    assert face_avoid.hidden([el], [f], PAGE) == 1 == face_avoid.hidden([el, el], [f], PAGE)
+    assert face_avoid.hidden([], [f], PAGE) == 0
+
+
+@pytest.mark.parametrize("size", [48, 11.5, 14])
+def test_stored_size_is_the_drawn_size(size):
+    for shot in (None, "close-up"):
+        _, _, els = _build("我便砸了你这卦摊", [TOP_LEFT], opts={"fontSize": size}, shot=shot)
+        _, _, plain = _build("我便砸了你这卦摊", None, opts={"fontSize": size}, shot=shot)
+        if [e["x"] for e in els] != [e["x"] for e in plain] and els[0]["fontSize"] != size:
+            assert _fitted_size(els[0], PAGE) == els[0]["fontSize"] <= size
+
+
+def test_failed_detection_is_remembered_and_the_lock_never_detects(monkeypatch, tmp_path):
+    from backend.render import resolve
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"m")
+    monkeypatch.setattr(faces, "MODEL_PATH", model)
+    monkeypatch.setattr(resolve, "ref_stamp", lambda src, store: ("f", 1, 1))
+    monkeypatch.setattr(resolve, "cached_resolver", lambda store: lambda src: Image.new("RGB", (8, 8)))
+    calls = []
+    monkeypatch.setattr(faces, "_load", lambda stamp: object())
+    monkeypatch.setattr(faces, "_detect", lambda s, i: calls.append(1) or 1 / 0)
+    faces._cache.clear()
+    assert faces.known_faces("a") is None and calls == []
+    assert faces.faces_of("a") is None and faces.faces_of("a") is None and len(calls) == 1
+    faces._cache.clear()

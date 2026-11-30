@@ -56,15 +56,31 @@ def covered(el: dict, faces: Sequence[Face], page: dict) -> float:
     return total
 
 
+FINE = 15               # points per side for the final before/after comparison
+
+
+def hidden(els: Sequence[dict], faces: Sequence[Face], page: dict) -> float:
+    """What all balloons together hide of the faces (each spot counted once)."""
+    total = 0.0
+    for f in faces:
+        x0, y0, x1, y1 = f.box
+        fine = [Face((px, py, px, py), 1.0, ((px, py),))
+                for px, py in ((x0 + (x1 - x0) * (i + 0.5) / FINE, y0 + (y1 - y0) * (j + 0.5) / FINE)
+                               for i in range(FINE) for j in range(FINE))]
+        total += f.weight * sum(any(covered(el, (p,), page) for el in els) for p in fine) / len(fine)
+    return total
+
+
 def _follows(a: dict, b: dict, ltr: bool) -> bool:
     """b reads after a and doesn't overlap it."""
     ox = min(a["x"] + a["width"], b["x"] + b["width"]) - max(a["x"], b["x"]) + GAP
     oy = min(a["y"] + a["height"], b["y"] + b["height"]) - max(a["y"], b["y"]) + GAP
     if ox > 0 and oy > 0:
         return False
-    if oy > 0.5 * min(a["height"], b["height"]):        # side by side
-        return (b["x"] > a["x"]) is ltr
-    return b["y"] + b["height"] / 2 > a["y"] + a["height"] / 2
+    if b["y"] >= a["y"] + a["height"] / 2:              # lower: reads after
+        return True
+    # side by side: not clearly above, and on the reading side
+    return b["y"] > a["y"] - a["height"] / 2 and ox <= 0 and (b["x"] > a["x"]) is ltr
 
 
 def _apart(a: dict, b: dict) -> bool:
@@ -115,9 +131,7 @@ def arrange(els: List[dict], shapes: List[Sequence[Tuple[float, Dict]]], faces: 
         for cost, placed in states:
             kept = 0
             for c, cand in places:
-                if placed and not _follows(placed[-1], cand, reading == "ltr"):
-                    continue
-                if any(not _apart(p, cand) for p in placed):
+                if not all(_follows(p, cand, reading == "ltr") for p in placed):
                     continue
                 grown.append((cost + c, placed + [cand]))
                 kept += 1
@@ -128,4 +142,4 @@ def arrange(els: List[dict], shapes: List[Sequence[Tuple[float, Dict]]], faces: 
         grown.sort(key=lambda s: s[0])
         states = grown[:BEAM]
     best = states[0][1]
-    return best if sum(covered(el, faces, page) for el in best) < now else None
+    return best if hidden(best, faces, page) < hidden(els, faces, page) - 0.01 else None
