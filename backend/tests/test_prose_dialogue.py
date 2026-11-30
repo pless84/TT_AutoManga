@@ -199,3 +199,19 @@ def test_sentence_splitter_stays_fast():
     for s in ("!" * 50000 + "x", "!\"" * 25000, "?!'\"" * 12000):
         split_dialogue(s)
     assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize("line,expected", [
+    ("What?!", ["What?!"]),
+    ("What?! No way!!", ["What?!", " No way!!"]),
+    ("Stop!!! Now", ["Stop!!!", " Now"]),
+    ("Wait…?! Go", ["Wait…?!", " Go"]),
+    ("Huh?…! Go", ["Huh?…!", " Go"]),
+    ('Jack: "Stop!!!!!!!!!!!!" Go!', ['Jack: "Stop!!!!!!!!!!!!"', " Go!"]),
+    ("*What?! No!!* Go", ["*What?!", " No!!*", " Go"]),
+    ('"What?!"!! Go', ['"What?!"!!', " Go"]),
+    ("OK?! 好", ["OK?", "!", " 好"]),
+    ("什么？！", ["什么？", "！"]),          # CJK splits as it always did
+])
+def test_punctuation_run_is_not_split(line, expected):
+    assert split_dialogue(line) == expected
