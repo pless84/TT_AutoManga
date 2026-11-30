@@ -215,6 +215,8 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   characters' prompt blocks (so panel pictures go to that endpoint; ~2.5 s per
   panel with a local Qwen3-VL 8B, cached per picture in memory, at most 90 s
   per request, before the project lock; after a failed call none for 60 s).
+  A balloon whose way to the face is blocked is joined (`tailTip` at its
+  outline) to the same speaker's balloon right before or after it.
   A speaker who was looked for and isn't in the picture among others, or can't
   be pointed at clearly, gets no tail (`tailPosition: "left"`). In prose
   dialogue, "she says" / "he says" (a verb of speech, not an action such as
