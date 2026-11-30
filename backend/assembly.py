@@ -293,12 +293,14 @@ def build_page(spec: dict, project: dict,
             els = [_make_bubble(clean, slot, page, opts, shot=panel.get("shot"))
                    for _, clean in parsed]
             _place_bubbles(els, slot, page, opts, reading, panel.get("shot"))
-            found = None
+            found, at = None, None
             if els and faces_of and slot["type"] == "image" and not slot.get("rotation"):
                 try:
                     found = faces_of(slot["src"])
+                    if found and people_of and opts.get("aimTails", True):
+                        at = _speaker_faces([whose for _, _, whose in said], panel, people_of(project, panel, found))
                     if opts.get("avoidFaces", True):
-                        _avoid_faces(els, slot, page, opts, reading, panel.get("shot"), found)
+                        _avoid_faces(els, slot, page, opts, reading, panel.get("shot"), found, at)
                 except Exception as e:      # odd template data: keep the plain placement
                     logger.warning("balloons not moved off faces: %s", e)
             for (speaker, _), el in zip(parsed, els):
@@ -315,10 +317,9 @@ def build_page(spec: dict, project: dict,
                     el["zIndex"] = z
                     z += 1
                     page["elements"].append(el)
-            if found and people_of and opts.get("aimTails", True):
+            if at:
                 try:
-                    _aim_tails(els, [whose for _, _, whose in said], slot, page, panel, found,
-                               people_of(project, panel, found))
+                    _aim_tails(els, at, slot, page, found)
                 except Exception as e:
                     logger.warning("tails not aimed: %s", e)
     return page, warnings
@@ -532,25 +533,32 @@ def _face_boxes(slot: dict, page: dict, faces) -> List[tuple]:
     return list(_indexed_face_boxes(slot, page, faces).values())
 
 
-def _aim_tails(els: List[dict], whose: list, slot: dict, page: dict,
-               panel: dict, faces, people: Optional[dict]) -> None:
-    """Point the tails of a panel's balloons at their speakers' faces
-    (``whose``: see panel_dialogue). A line naming nobody, in a panel with
-    one character, is that character's."""
+def _speaker_faces(whose: list, panel: dict, people: Optional[dict]) -> Optional[List[Optional[int]]]:
+    """Each balloon's speaker (``whose``: see panel_dialogue) as an index in
+    the picture's faces, -1 for somebody who was looked for and is not in it,
+    None for an unknown one; None when nobody was recognised. A line naming
+    nobody, in a panel with one character, is that character's."""
     if not people:
-        return
+        return None
     names = {str(c).strip().casefold() for c in panel.get("characters") or [] if str(c).strip()}
     sole = next(iter(names)) if len(names) == 1 else None
-    boxes = _indexed_face_boxes(slot, page, faces)
-    at = []
+    at: List[Optional[int]] = []
     for speaker in whose:
         who = sole if speaker is ANYONE else speaker.strip().casefold() if speaker else None
-        # -1: somebody who was looked for and is not in the picture
         at.append(None if who is None else people.get(who, -1))
+    return at
+
+
+def _tail_room(slot: dict) -> tuple:
     mx, my = slot["width"] * FACE_MARGIN / 2, slot["height"] * FACE_MARGIN / 2
-    room = (max(0.0, slot["x"] + mx), max(0.0, slot["y"] + my),
+    return (max(0.0, slot["x"] + mx), max(0.0, slot["y"] + my),
             min(100.0, slot["x"] + slot["width"] - mx), min(100.0, slot["y"] + slot["height"] - my))
-    tail_aim.aim(els, at, boxes, room, page)
+
+
+def _aim_tails(els: List[dict], at: List[Optional[int]], slot: dict, page: dict, faces) -> None:
+    """Point the tails of a panel's balloons at their speakers' faces (``at``:
+    see _speaker_faces)."""
+    tail_aim.aim(els, at, _indexed_face_boxes(slot, page, faces), _tail_room(slot), page)
 
 
 FACE_MARGIN = 0.025     # balloons dodging a face may come this close to the panel's edge
@@ -559,13 +567,17 @@ FACE_SHAPES = ((1.0, 0.75), (0.85, 0.6), (0.85, 0.75), (0.85, 1.0))    # (font, 
 
 
 def _avoid_faces(els: List[dict], slot: dict, page: dict, opts: dict, reading: str,
-                 shot: Optional[str], faces) -> None:
-    """Move (and reshape) a panel's placed balloons (in place) off its faces."""
-    boxes = _face_boxes(slot, page, faces) if faces else []
+                 shot: Optional[str], faces, at: Optional[List[Optional[int]]] = None) -> None:
+    """Move (and reshape) a panel's placed balloons (in place) off its faces,
+    and near their speakers' (``at``: see _speaker_faces)."""
+    indexed = _indexed_face_boxes(slot, page, faces) if faces else {}
+    boxes, order = list(indexed.values()), list(indexed)
     if not boxes or sum(len(el["text"]) for el in els) > MAX_FIT_CHARS:
         return
     marked = face_avoid.make_faces(boxes)
-    if not any(face_avoid.covered(el, marked, page) for el in els):
+    own = [order.index(i) if i in indexed else None for i in at or []]
+    near = any(i is not None for i in own)
+    if not near and not any(face_avoid.covered(el, marked, page) for el in els):
         return
     mx, my = slot["width"] * FACE_MARGIN, slot["height"] * FACE_MARGIN
     room = (max(1.0, slot["x"] + mx), max(1.0, slot["y"] + my),
@@ -593,7 +605,18 @@ def _avoid_faces(els: List[dict], slot: dict, page: dict, opts: dict, reading: s
                     made, drawn = stored, stored["fontSize"]
                 options.append((SMALL_TEXT * (1 - drawn / fs) + 0.5, {k: made[k] for k in keys}))
         shapes.append(options)
+
+    def untailed(balloons: List[dict]) -> int:
+        trial = [dict(b) for b in balloons]
+        _aim_tails(trial, at, slot, page, faces)
+        return sum("tailTip" not in b for b, i in zip(trial, at) if i in indexed)
+
     placed = face_avoid.arrange(els, shapes, marked, room, page, reading)
+    if near:        # from there: nearer to the speakers, hiding no more of the faces
+        start = placed or els
+        shapes = [[(0.0, {k: el[k] for k in ("width", "height", "fontSize")})]
+                  + [(4 * cost, shape) for cost, shape in options] for el, options in zip(start, shapes)]
+        placed = face_avoid.arrange(start, shapes, marked, room, page, reading, own, untailed) or placed
     for el, new in zip(els, placed or ()):
         el.update({k: (round(v, 2) if isinstance(v, float) else v) for k, v in new.items()})
 

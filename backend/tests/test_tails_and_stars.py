@@ -39,7 +39,8 @@ def test_the_tail_points_at_the_speaker(who, side):
     x, y = _tip(b)
     cx = b["x"] + b["width"] / 2
     target = 2 + 47 * (0.225 if side == 0 else 0.775)
-    assert abs(x - target) < abs(cx - target) and y > b["y"] + b["height"] / 2
+    other = 2 + 47 * (0.775 if side == 0 else 0.225)
+    assert abs(cx - target) < abs(cx - other) + 0.1 and abs(x - target) < abs(x - other)
     # outside the balloon, short of the face, inside the panel
     u, v = b["tailTip"]["x"] - 0.5, b["tailTip"]["y"] - 0.5
     assert math.hypot(u, v) * 2 > 1

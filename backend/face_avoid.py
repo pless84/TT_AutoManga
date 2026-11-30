@@ -1,14 +1,25 @@
 """Where to put a panel's balloons so they leave faces clear (pure geometry;
 all boxes in % of the page unless noted)."""
 import math
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 GRID_X, GRID_Y = 11, 17
 SAMPLES = 5             # a face is checked at SAMPLES x SAMPLES points
 BEAM = 40               # partial placements kept per balloon
+NEAR_BEAM = 80          # the same when balloons are placed by their speakers
 GAP = 0.5
 TAIL = 0.144            # bubbles.draw_bubble: 0.12 * 1.2 of the shorter side
 EDGE = 1.06             # the balloon's outline keeps this much clear of a face
+
+
+# cost of a balloon's place relative to its speaker, where hiding a whole main face costs 100
+NEAR = 0.06             # per px (of a 600 px wide page) between the balloon and the speaker's face
+NEARER = 12.0           # when another face is nearer
+BESIDE = 6.0            # when it is over somebody else, going sideways
+BELOW = 3.0             # when it is lower than the speaker's face
+HAIR = 8.0              # hiding all of somebody's hair (the speaker's own: half)
+NO_TAIL = 15.0          # per balloon no tail can connect to its speaker
+FINALISTS = 12          # arrangements whose tails are tried
 
 
 class Face(NamedTuple):
@@ -89,8 +100,46 @@ def _apart(a: dict, b: dict) -> bool:
             or a["y"] + a["height"] + GAP <= b["y"] or b["y"] + b["height"] + GAP <= a["y"])
 
 
-def _places(el: dict, shapes: Sequence[Tuple[float, Dict]], faces, room, page) -> List[Tuple[float, dict]]:
-    """(cost, placed balloon) for every shape at every grid position, cheapest first."""
+def gap(el: dict, box: Tuple[float, float, float, float], page: dict) -> float:
+    """Distance between a balloon's box and another box, in px of a 600 px wide page."""
+    unit = page["width"] / 600
+    dx = max(box[0] - el["x"] - el["width"], el["x"] - box[2], 0.0) / 100 * page["width"]
+    dy = max(box[1] - el["y"] - el["height"], el["y"] - box[3], 0.0) / 100 * page["height"]
+    return math.hypot(dx, dy) / unit
+
+
+def _hair(box: Tuple[float, float, float, float]) -> Tuple[float, float, float, float]:
+    w, h = box[2] - box[0], box[3] - box[1]
+    return box[0] - 0.2 * w, box[1] - 0.5 * h, box[2] + 0.2 * w, box[1]
+
+
+def _head(box: Tuple[float, float, float, float]) -> Tuple[float, float, float, float]:
+    """A face with its hair."""
+    return box[0], box[1] - 0.35 * (box[3] - box[1]), box[2], box[3]
+
+
+def _speaker_cost(el: dict, own: int, faces: Sequence[Face], hair: Sequence[Face], page: dict) -> float:
+    """What a place costs for being away from the speaker's face ``own``,
+    nearer to somebody else's, or over hair."""
+    box = faces[own].box
+    here = gap(el, _head(box), page)
+    cx, cy = el["x"] + el["width"] / 2, el["y"] + el["height"] / 2
+    aside = abs(cx - (box[0] + box[2]) / 2)
+    cost = NEAR * here + (BELOW if cy > box[3] else 0.0)
+    for i, f in enumerate(faces):
+        if i != own:
+            cost += f.weight * (NEARER * (gap(el, _head(f.box), page) < here - 1)
+                                + BESIDE * (abs(cx - (f.box[0] + f.box[2]) / 2) < aside))
+    for i, f in enumerate(hair):
+        cost += HAIR * (0.5 if i == own else 1.0) * covered(el, (f,), page)
+    return cost
+
+
+def _places(el: dict, shapes: Sequence[Tuple[float, Dict]], faces, room, page,
+            own: Optional[int] = None) -> List[Tuple[float, dict]]:
+    """(cost, placed balloon) for every shape at every grid position, cheapest
+    first; ``own``: the speaker's face."""
+    hair = [Face(b, f.weight, p) for f in faces for b, _, p in make_faces([_hair(f.box)])] if own is not None else ()
     left, top, right, bottom = room
     main = max(faces, key=lambda f: f.weight).box
     main_y = (main[1] + main[3]) / 2
@@ -113,21 +162,31 @@ def _places(el: dict, shapes: Sequence[Tuple[float, Dict]], faces, room, page) -
                 cand["x"] = round(x, 2)
                 cand["y"] = round(y + (t if below else 0.0), 2)
                 cost = 100 * covered(cand, faces, page) + penalty \
-                    + 0.03 * math.hypot(cand["x"] - el["x"], cand["y"] - el["y"])
+                    + (0.03 if own is None else 0.01) * math.hypot(cand["x"] - el["x"], cand["y"] - el["y"])
+                if own is not None:
+                    cost += _speaker_cost(cand, own, faces, hair, page)
                 out.append((cost, cand))
     return sorted(out, key=lambda c: c[0])
 
 
 def arrange(els: List[dict], shapes: List[Sequence[Tuple[float, Dict]]], faces: List[Face],
-            room: Tuple[float, float, float, float], page: dict, reading: str) -> Optional[List[dict]]:
+            room: Tuple[float, float, float, float], page: dict, reading: str,
+            speakers: Optional[Sequence[Optional[int]]] = None,
+            untailed: Optional[Callable] = None) -> Optional[List[dict]]:
     """New placements for a panel's balloons (in reading order) that hide
-    less of the faces than the current ones, or None."""
+    less of the faces than the current ones, or None. With ``speakers`` (each
+    balloon's speaker's index in ``faces``, or None) also placements that
+    hide no more but are nearer to their speakers; ``untailed(balloons)``
+    counts those no tail connects to their speaker."""
+    own = list(speakers or [None] * len(els))
+    placed_by_speaker = any(i is not None for i in own)
     now = sum(covered(el, faces, page) for el in els)
-    if now <= 0:
+    if now <= 0 and not placed_by_speaker:
         return None
+    beam = NEAR_BEAM if placed_by_speaker else BEAM
     states: List[Tuple[float, List[dict]]] = [(0.0, [])]
-    for el, options in zip(els, shapes):
-        places = _places(el, options, faces, room, page)
+    for el, options, who in zip(els, shapes, own):
+        places = _places(el, options, faces, room, page, who)
         grown = []
         for cost, placed in states:
             kept = 0
@@ -136,11 +195,34 @@ def arrange(els: List[dict], shapes: List[Sequence[Tuple[float, Dict]]], faces: 
                     continue
                 grown.append((cost + c, placed + [cand]))
                 kept += 1
-                if kept >= BEAM:
+                if kept >= beam:
                     break
         if not grown:
             return None
         grown.sort(key=lambda s: s[0])
-        states = grown[:BEAM]
-    best = states[0][1]
-    return best if hidden(best, faces, page) < hidden(els, faces, page) - 0.01 else None
+        states = grown[:beam]
+    before = hidden(els, faces, page)
+    if not placed_by_speaker:
+        best = states[0][1]
+        return best if hidden(best, faces, page) < before - 0.01 else None
+
+    def tails(balloons) -> float:
+        return NO_TAIL * untailed(balloons) if untailed else 0.0
+
+    finalists = []
+    for cost, b in states:
+        hides = hidden(b, faces, page)
+        if hides <= before + 0.01:
+            finalists.append((cost + tails(b), hides, b))
+            if len(finalists) >= FINALISTS:
+                break
+    if not finalists:
+        return None
+    cost, _, best = min(finalists, key=lambda f: f[0])
+    stay = tails(els) + 100 * now
+    for el, who, options in zip(els, own, shapes):
+        stay += options[0][0]
+        if who is not None:
+            hair = [Face(b, f.weight, p) for f in faces for b, _, p in make_faces([_hair(f.box)])]
+            stay += _speaker_cost(el, who, faces, hair, page)
+    return best if cost < stay - 1 else None
