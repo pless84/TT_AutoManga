@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from typing import Callable, Dict, List, Optional, Tuple
@@ -292,12 +293,14 @@ def classify_bubble(text: str) -> str:
 
 def build_page(spec: dict, project: dict,
                faces_of: Optional[Callable] = None,
-               people_of: Optional[Callable] = None) -> Tuple[dict, List[str]]:
+               people_of: Optional[Callable] = None,
+               until: Optional[float] = None) -> Tuple[dict, List[str]]:
     """spec: {template, name, panel_ids, reading, bubbles, dynamic}.
     ``faces_of`` (image ref → faces.Faces or None) keeps auto balloons off
     faces; ``people_of`` (project, panel, faces → {casefolded name: face
     index} or None) aims their tails. Returns (page, warnings); does not
-    persist."""
+    persist. ``until`` (time.monotonic): panels after it get no balloons (for
+    preparing pages that are built again)."""
     warnings: List[str] = []
     elements, width, height = _resolve_template(spec.get("template") or {}, warnings)
     page = {"id": uuid.uuid4().hex, "name": spec.get("name") or "page",
@@ -345,6 +348,8 @@ def build_page(spec: dict, project: dict,
             panel = panels.get(pid)
             if not panel:
                 continue
+            if until is not None and time.monotonic() > until:
+                break
             said = _said(project, panel, blocks)
             parsed = [(who, t) for who, t, _ in said]
             speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
@@ -412,10 +417,11 @@ def _balloons(texts: List[str], slot: dict, page: dict, opts: dict, reading: str
             except Exception as e:      # odd template data: keep the plain placement
                 logger.warning("balloons not moved off faces: %s", e)
         known = [dict(el) for el in els]
-        with _placed_lock:
-            _placed[key] = known
-            while len(_placed) > MAX_PLACED:
-                _placed.popitem(last=False)
+        if sum(len(t) for t in texts) <= MAX_FIT_CHARS:     # about 1-5 KB each
+            with _placed_lock:
+                _placed[key] = known
+                while len(_placed) > MAX_PLACED:
+                    _placed.popitem(last=False)
     return [dict(el, id=uuid.uuid4().hex) for el in known]
 
 

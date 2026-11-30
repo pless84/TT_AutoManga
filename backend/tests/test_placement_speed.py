@@ -71,6 +71,27 @@ def test_memory_is_bounded(monkeypatch):
     assert len(assembly._placed) == 3
 
 
+def test_huge_text_is_not_kept():
+    _build("你好" * 1500)
+    assert not assembly._placed
+
+
+def test_preparing_stops_in_time(count, monkeypatch):
+    project = _endpoint(monkeypatch)
+    spec = pages_api.BuildPageRequest(template={"kind": "builtin", "id": "manga-4"},
+                                      panel_ids=["p0", "p1"]).model_dump()
+    assembly.build_page(spec, project, faces.known_faces, lambda *a: PEOPLE, until=0.0)
+    assert not count
+
+
+def test_a_refused_request_is_not_prepared(count, monkeypatch):
+    _endpoint(monkeypatch)
+    monkeypatch.setattr(faces, "MAX_SPECS", 1)
+    req = pages_api.BuildPageRequest(template={"kind": "builtin", "id": "manga-4"}, panel_ids=["p0"])
+    handler = faces.detect_first(lambda project_id, req: len(count))
+    assert handler(project_id="x", req=pages_api.ReplacePagesRequest(add=[req, req])) == 0
+
+
 def _endpoint(monkeypatch):
     monkeypatch.setattr(faces, "_model_stamp", lambda: ("m", 1, 1))
     monkeypatch.setattr(faces, "faces_of", lambda src, detect=True: FOUND)

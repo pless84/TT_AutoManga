@@ -25,6 +25,7 @@ MIN_CONFIDENCE = 0.4
 MAX_IOU = 0.5
 MAX_FACES = 12
 MAX_CACHED = 4096
+MAX_SPECS = 5000            # pages of one request (pages.replace_pages)
 MAX_WARM_SECONDS = 60       # detection time of one request; later pictures are built without faces
 
 Box = Tuple[float, float, float, float]     # x0, y0, x1, y1 in fractions of the picture
@@ -181,6 +182,8 @@ def detect_first(handler=None, *, specs=None):
 def _warm(project_id: str, req, specs_of=None) -> None:
     from .storage.manager import storage
     specs = getattr(req, "add", None) or [req]
+    if len(specs) > MAX_SPECS:
+        return              # the handler refuses it
     wanted = None           # every panel (plan-pages)
     if all(hasattr(s, "panel_ids") for s in specs):
         wanted = {p for s in specs if _auto(s) for p in s.panel_ids}
@@ -203,7 +206,7 @@ def _warm(project_id: str, req, specs_of=None) -> None:
                      [p for p in panels if p.get("id") in {i for s in asked for i in s.panel_ids}])
     if panels:
         _warm_pages(project, specs_of(project, req) if specs_of else
-                    [s.model_dump() for s in specs if _auto(s) and hasattr(s, "model_dump")])
+                    (s.model_dump() for s in specs if _auto(s) and hasattr(s, "model_dump")))
 
 
 def _warm_people(project: dict, panels: list) -> None:
@@ -221,7 +224,7 @@ def _warm_people(project: dict, panels: list) -> None:
             speakers.faces_by_name(project, panel, known_faces(panel["image"]), ask=True, until=until)
 
 
-def _warm_pages(project: dict, specs: list) -> None:
+def _warm_pages(project: dict, specs) -> None:
     """Build the pages once, for the balloon placements assembly remembers."""
     from .assembly import build_page
     from .speakers import known_faces_by_name
@@ -231,7 +234,7 @@ def _warm_pages(project: dict, specs: list) -> None:
             logger.warning("placing balloons stopped after %d s", MAX_WARM_SECONDS)
             return
         try:
-            build_page(spec, project, known_faces, known_faces_by_name)
+            build_page(spec, project, known_faces, known_faces_by_name, until)
         except Exception as e:      # the handler reports it
             logger.debug("page not prepared: %s", e)
 
