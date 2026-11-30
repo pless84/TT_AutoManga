@@ -32,6 +32,9 @@ _VERBS = (
     "states|stated|suggests|suggested|teases|teased|tells|told|thinks|thought|warns|warned|whimpers|whimpered|"
     "whispers|whispered|wonders|wondered|yells|yelled")
 _VERB = re.compile(rf"\b(?:{_VERBS})\b", re.I)
+# "Jack says, and Hellen replies", "Jack hears her say": whose words is unclear
+_SECOND_ACTOR = re.compile(rf"\b(?:and|as|while|when|who)\s+(?!(?:\w+ly\s+)?(?:{_VERBS})\b).*\b(?:{_VERBS})\b"
+                           r"|\b(?:hears|heard|listens|listened)\b", re.I)
 _PRONOUN = re.compile(r"\b(?:he|she|they|his|her|hers|him|their|them)\b", re.I)
 _CONTRACTION = re.compile(r"n['’]t\b|['’](?:re|ve|ll|m|d)\b|\b(?:he|she|it|that|there|what|who|let)['’]s\b", re.I)
 _FIRST_SECOND = re.compile(r"\b(?:I|me|my|we|us|our|you|your)\b", re.I)
@@ -122,6 +125,8 @@ def _names(characters: List[str]) -> List[Tuple[str, str]]:
 def _subject(clause: str, names, speaking: bool = False) -> Optional[str]:
     """The one character a clause says is speaking or acting (``speaking``:
     with a verb of speech or expression)."""
+    if _SECOND_ACTOR.search(clause):
+        return None
     act = rf"\s+(?:\w+ly\s+)?(?:{_VERBS})\b" if speaking else r"(?:,\s|\s+(?!(?:and|or)\b)[a-z])"
     found = {c for pat, c in names if re.match(rf"\W*{pat}{act}", clause, re.I)
              or re.match(rf"\W*(?:{_VERBS})\s+{pat}\b(?!['’]s)(?!\s+and\b)", clause, re.I)}
@@ -170,6 +175,8 @@ def _is_narration(gap: str, names) -> bool:
     """Every sentence outside the quotes reads as third-person narration or a
     (stage direction). Anything else may be speech: better to letter too much
     than to lose a line."""
+    if any(re.search(rf"\b{pat}\s*:", gap, re.I) for pat, _ in names):
+        return False        # "Hi!" Jack: "Yo!"
     for clause in _clauses(gap):
         if not re.search(r"\w", re.sub(r"\([^()]*\)", "", clause)):
             continue

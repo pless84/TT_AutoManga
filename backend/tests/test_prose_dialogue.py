@@ -41,6 +41,11 @@ CAST = ["Hellen", "Jack"]
     ("\"Hi!\" she says, and Jack laughs.", [(None, "Hi!")]),
     ("Jack listens to the waiter. \"Your table is ready.\"", [(None, "Your table is ready.")]),
     ("Smiling, Jack says: \"Hi.\"", [("Jack", "Hi.")]),
+    ("\"Yes!\" Jack says, and Hellen replies, \"No!\"", [(None, "Yes!"), (None, "No!")]),
+    ("\"Yes!\" Jack says as the waiter replies, \"Very good.\"", [(None, "Yes!"), (None, "Very good.")]),
+    ("Jack turns as Hellen says, \"Hi!\"", [(None, "Hi!")]),
+    ("\"Come here!\" Jack hears her say.", [(None, "Come here!")]),
+    ("\"Hi!\" Jack smiles and says.", [("Jack", "Hi!")]),
     # nothing but speech in quotes
     ("'Can I? Yes!'", [(None, "Can I?"), (None, "Yes!")]),
 ])
@@ -75,7 +80,8 @@ def test_other_lines_stay_as_they_are(line):
 
 @pytest.mark.parametrize("line", [
     "Hellen! The sign says: \"KEEP OUT!\" Stop!", "'Hi!' Hellen says. Don't go!",
-    "\"Stop!\" Hellen! Don't!", "Remember what Jack said? \"Never again.\"",
+    "\"Stop!\" Hellen! Don't!", "\"Hi!\" Jack: \"Yo!\"",
+    "Remember what Jack said? \"Never again.\"",
 ])
 def test_possible_speech_outside_quotes_is_not_lost(line):
     assert "".join(split_dialogue(line)) == line
