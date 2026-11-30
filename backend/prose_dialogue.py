@@ -155,6 +155,13 @@ _SAYS = re.compile(rf"\W*(she|he)\s+(?:\w+ly\s+)?({_VERBS})\b", re.I)
 _SAYS_INVERTED = re.compile(rf"\W*({_VERBS})\s+(she|he)\b(?!['’])", re.I)
 
 
+# the sentence before a quote does nothing but speak or smile: more ("She asks
+# for help.") is usually what the quote answers
+_BARE = re.compile(rf"\W*(?:(?:she|he)\s+(?:\w+ly\s+)?(?:{_VERBS})|(?:{_VERBS})\s+(?:she|he))"
+                   r"(?:,?\s+\w+ly)?\s*[.…]?\s*$", re.I)
+_ASKING = re.compile(r"\b(?:ask|offer|beg|demand|call|wonder|plead|interrupt|tell|told|tease|warn)", re.I)
+
+
 def brings_somebody(text: str, characters: List[str]) -> bool:
     """The narration mentions people (or may: any noun with an article)
     besides these characters."""
@@ -207,9 +214,14 @@ def _by_pronoun(line: str, spans: List[Span], characters: List[str], k: int,
         if brings_somebody(lead, characters):
             return None
         return _pronoun_speaker(after[0], said, False, pronouns)
-    if not after and lead and len(before) == 1:         # "…," she says. "…"; She smiles. "…"
-        return _pronoun_speaker(lead, spans[k - 1][2] if k else "", len(spans) == 1, pronouns)
-    return None
+    if after or len(before) != 1 or not _BARE.match(lead):
+        return None
+    if k == 0:                                          # She smiles. "…"
+        return None if _ASKING.search(lead) else _pronoun_speaker(lead, "", len(spans) == 1, pronouns)
+    # "…," she says. "…": hers, unless it may be the answer
+    if k + 1 < len(spans) or spans[k - 1][2].rstrip(_QUOTES + "*")[-1:] == "?" or _ASKING.search(lead):
+        return None
+    return _pronoun_speaker(lead, spans[k - 1][2], False, pronouns)
 
 
 def _speakers(line: str, spans: List[Span], characters: List[str],
