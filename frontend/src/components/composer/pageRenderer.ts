@@ -377,7 +377,8 @@ function drawBubbleText(
     return;
   }
   const maxW = ew - padding * 2;
-  const lines = wrapText(ctx, text, maxW);
+  const wrapped = wrapLines(ctx, text, maxW);
+  const lines = wrapped.map(l => l.text);
   const lineH = fs * 1.4;
   const totalH = lines.length * lineH;
   const startY = y + eh / 2 - totalH / 2 + lineH / 2;
@@ -398,38 +399,76 @@ function drawBubbleText(
   const left = narration ? x + padding : x + ew / 2 - block / 2;
   const right = narration ? x + ew - padding : x + ew / 2 + block / 2;
   ctx.textAlign = 'left';
-  const all = Array.from(text);
-  let k = 0;   // index into em (wrapText drops only the newlines between lines)
   lines.forEach((line, i) => {
     const w = widths[i];
     let cx = align === 'left' ? left : align === 'right' ? right - w : x + ew / 2 - w / 2;
-    const chars = Array.from(line);
-    for (const ch of chars) {
+    let k = wrapped[i].start;   // index into em
+    for (const ch of Array.from(line)) {
       ctx.font = em?.[k] ? emFont : fontStr;
       ctx.fillText(ch, cx, startY + i * lineH);
       cx += ctx.measureText(ch).width;
       k++;
     }
-    if (all[k] === '\n') k++;
   });
 }
 
-export function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const rawLines = text.split('\n');
-  const result: string[] = [];
-  for (const raw of rawLines) {
-    if (!raw) { result.push(''); continue; }
-    let line = '';
-    for (const ch of raw) {
-      const test = line + ch;
-      if (ctx.measureText(test).width > maxWidth && line) {
-        result.push(line);
-        line = ch;
-      } else {
-        line = test;
+// CJK scripts, kana, hangul and their full-width punctuation: these break
+// anywhere. Mirrors backend/render/bubbles.py _CJK / _LATIN.
+const CJK = /[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\u{20000}-\u{3ffff}]/u;
+const LATIN = /[A-Za-z\u00c0-\u024f]/;
+
+type WrapUnit = { start: number; end: number; space: boolean };
+
+/** Pieces of one paragraph a line break may not cut (bubbles.py _wrap_units). */
+function wrapUnits(chars: string[]): WrapUnit[] {
+  const cjk = chars.some(ch => CJK.test(ch));
+  const kinds = chars.map((ch, i) => {
+    const between = !cjk || (LATIN.test(chars[i - 1] ?? '') && LATIN.test(chars[i + 1] ?? ''));
+    if (ch === ' ' || ch === '\t') return between ? 'space' : 'char';
+    if (ch === "'" || ch === '\u2019') return between ? 'word' : 'char';
+    return !cjk || LATIN.test(ch) ? 'word' : 'char';
+  });
+  const units: WrapUnit[] = [];
+  kinds.forEach((kind, i) => {
+    if (units.length && kind !== 'char' && kinds[i - 1] === kind) units[units.length - 1].end = i + 1;
+    else units.push({ start: i, end: i + 1, space: kind === 'space' });
+  });
+  return units;
+}
+
+/** Wrapped lines with the index of each line's first character in `text`
+ *  (code points). A line is always a contiguous piece of the text. */
+function wrapLines(
+  ctx: CanvasRenderingContext2D, text: string, maxWidth: number,
+): { text: string; start: number }[] {
+  const result: { text: string; start: number }[] = [];
+  let offset = 0;
+  for (const para of text.split('\n')) {
+    const chars = Array.from(para);
+    const at = (a: number, b: number) => chars.slice(a, b).join('');
+    const fits = (a: number, b: number) => ctx.measureText(at(a, b)).width <= maxWidth;
+    let a = 0, b = 0;   // the open line is chars[a..b), empty while a === b
+    const push = () => result.push({ text: at(a, b), start: offset + a });
+    for (const u of wrapUnits(chars)) {
+      if (u.space) continue;
+      if (b > a) {
+        if (fits(a, u.end)) { b = u.end; continue; }
+        push();
+      }
+      a = b = u.start;
+      for (let i = u.start; i < u.end; i++) {   // too wide for a line → by character
+        if (b > a && !fits(a, i + 1)) { push(); a = i; }
+        b = i + 1;
       }
     }
-    if (line) result.push(line);
+    push();
+    offset += chars.length + 1;
   }
   return result;
+}
+
+/** Wraps at spaces (dropped at line edges); a word wider than the line breaks
+ *  between characters, CJK text between any two. Mirrors bubbles.py _wrap_text. */
+export function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  return wrapLines(ctx, text, maxWidth).map(l => l.text);
 }

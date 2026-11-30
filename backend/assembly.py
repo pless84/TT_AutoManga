@@ -3,7 +3,10 @@ auto dialogue bubbles. Deterministic, no LLM calls (the agent writes the
 story; this module only lays it out)."""
 import re
 import uuid
-from typing import Any, Dict, List, Tuple
+from typing import List, Optional, Tuple
+
+from .prose_dialogue import quoted_speech, sentences
+from .render import bubbles
 
 ROW_BUCKET = 5.0    # % of page height; slots whose y falls in the same
                     # bucket are treated as one row for reading order
@@ -24,20 +27,56 @@ def split_speaker(line, characters):
     return None, line
 
 
+def parse_dialogue(text: str, characters: List[str] = (),
+                   max_bubbles: int = 3) -> List[Tuple[Optional[str], str]]:
+    """``(speaker or None, text)`` per bubble of a panel's dialogue.
+
+    A prose line (``'Hi!' Jack says.``) yields only its quoted speech; other
+    lines keep their text, split after sentence punctuation, with a
+    ``Name: `` prefix read as the speaker. At most max_bubbles: pieces of the
+    same quotation are rejoined first, then the overflow merges into the
+    last. Ellipsis runs (……/...) only break at the END of the run."""
+    characters = list(characters or [])
+    out = _dialogue_parts(text, characters, max_bubbles)
+    return [split_speaker(t, characters) if group is None else (who, t)
+            for who, t, group in out]
+
+
 def split_dialogue(text: str, max_bubbles: int = 3) -> List[str]:
-    """Split a panel's dialogue into bubble lines by newline and sentence
-    punctuation, capped at max_bubbles (overflow merges into the last).
-    Ellipsis runs (……/...) only break at the END of the run."""
+    """The bubble texts of a panel's dialogue, ``Name: `` prefixes kept (see
+    parse_dialogue)."""
+    return [t for _, t, _ in _dialogue_parts(text, [], max_bubbles)]
+
+
+def _dialogue_parts(text, characters, max_bubbles):
+    """``(speaker, text, quotation number or None for a plain line)``."""
     if not text or not text.strip():
         return []
-    raw = [s.strip() for s in re.split(r"[\n]+", text) if s.strip()]
-    out: List[str] = []
-    for seg in raw:
-        parts = [p for p in re.split(r"(?<=[。！？!?])(?!…)|(?<=…)(?!…)", seg)
-                 if p.strip()]
-        out.extend(parts)
+    out: List[tuple] = []
+    quotation = 0
+    for seg in (s.strip() for s in re.split(r"[\n]+", text) if s.strip()):
+        quoted = quoted_speech(seg, characters)
+        if quoted is not None:
+            for who, speech in quoted:
+                quotation += 1
+                out.extend((who, s, quotation) for s in sentences(speech))
+            continue
+        out.extend((None, p, None)
+                   for p in re.split(r"(?<=[。！？!?])(?!…)|(?<=…)(?!…)", seg) if p.strip())
+    while len(out) > max_bubbles:
+        i = next((i for i in range(len(out) - 1, 0, -1)
+                  if out[i][2] is not None and out[i][2] == out[i - 1][2]), None)
+        if i is None:
+            break
+        out[i - 1:i + 1] = [(out[i][0], f"{out[i - 1][1]} {out[i][1]}", out[i][2])]
     if len(out) > max_bubbles:
-        out = out[: max_bubbles - 1] + ["".join(out[max_bubbles - 1:])]
+        tail = out[max_bubbles - 1:]
+        who, merged, group = tail[0]
+        for w, t, g in tail[1:]:
+            merged += t if group is None and g is None else " " + t
+            who = who if who == w else None
+            group = g if group is None else group
+        out = out[:max_bubbles - 1] + [(who, merged, group)]
     return out
 
 
@@ -97,9 +136,8 @@ def build_page(spec: dict, project: dict) -> Tuple[dict, List[str]]:
             panel = panels.get(pid)
             if not panel:
                 continue
-            lines = split_dialogue(panel.get("dialogue") or "")
-            parsed = [split_speaker(l, panel.get("characters") or [])
-                      for l in lines]
+            parsed = parse_dialogue(panel.get("dialogue") or "",
+                                    panel.get("characters") or [])
             speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
             for j, (speaker, clean) in enumerate(parsed):
                 el = _make_bubble(clean, slot, page, j,
@@ -171,7 +209,8 @@ def _make_bubble(text: str, slot: dict, page: dict, seq: int,
         n_cols = max(1, -(-n // col_cap))
         bw_px = n_cols * fs * COL_ADV + 2 * pad
     else:
-        # Horizontal: rows of chars sized by bubble width.
+        # Horizontal: CJK in rows of one-em chars; Latin text wraps at words,
+        # so its height comes from the renderer's own wrapping (below).
         bw_px = min(fw * page["width"] * 0.8, 0.30 * page["width"])
         cpl = max(4, int((bw_px - 2 * pad) / max(1.0, fs)))
         n_lines = -(-len(text) // cpl)                 # ceil
@@ -187,6 +226,9 @@ def _make_bubble(text: str, slot: dict, page: dict, seq: int,
     # close-ups have no room for wide balloons
     width_cap = fw * (0.6 if shot in ("close-up", "extreme-close-up") else 0.95)
     bw = min(bw_px / page["width"] * 100, width_cap)
+    if not vertical and not bubbles.has_cjk(text):
+        bh_px = _latin_height(text, bt, bw / 100 * page["width"], fs, pad, headroom,
+                              0.40 * page["height"])
     bh = min(bh_px / page["height"] * 100, 40.0)
     x = slot["x"] + fw * 0.05 + (seq % 2) * (bw + 1.0)
     y = slot["y"] + fh * 0.04 + seq * (bh + 2.0)
@@ -202,6 +244,33 @@ def _make_bubble(text: str, slot: dict, page: dict, seq: int,
             "x": round(x, 2), "y": round(y, 2),
             "width": round(bw, 2), "height": round(bh, 2),
             "rotation": 0, "locked": False, "visible": True}
+
+
+def _latin_height(text: str, bt: str, bw_px: float, fs: float, pad: int,
+                  headroom: float, cap: float) -> float:
+    """Height (1x px) for word-wrapped text: its lines plus headroom, grown
+    until the renderer's fit check passes at the requested font size, at 1-3x
+    render scale (at most `cap`; the renderer shrinks the font beyond that)."""
+    layouts = []        # (scale, width, extents around y = 0); wrapping depends on the width only
+    for k in (1, 2, 3):
+        styled = bubbles._styled(fs * k, bold=bt == "shout")
+        size = float(styled.chain.size)
+        ew = int(bw_px * k)
+        _, extents = bubbles._text_layout(text, ew, 0, pad * k, styled, size, False)
+        layouts.append((k, ew, extents))
+
+    def fits(h: float) -> bool:
+        return all(bubbles._extents_fit_shape(
+            [(x0, x1, y0 + int(h * k) / 2, y1 + int(h * k) / 2) for x0, x1, y0, y1 in extents],
+            bt, ew, int(h * k), max(1, round(2 * k))) for k, ew, extents in layouts)
+
+    bh = (len(layouts[0][2]) * fs * 1.4 + 2 * pad) * headroom
+    if bw_px <= 2 * pad:
+        return min(bh, cap)         # no height makes it fit
+    step = max(4.0, (cap - bh) / 100)
+    while bh < cap and not fits(bh):
+        bh += step
+    return min(bh + 1, cap)
 
 
 def _resolve_template(ref: dict, warnings: List[str]) -> Tuple[List[dict], int, int]:

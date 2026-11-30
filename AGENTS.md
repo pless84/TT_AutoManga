@@ -184,6 +184,15 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   Arial Unicode, Apple Symbols, Segoe UI Symbol, DejaVu — then the CJK/Latin
   system fallbacks), so ♪ or CJK the lettering font lacks no longer render
   as boxes. Needs `fonttools` (in requirements.txt).
+- **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at
+  line edges are dropped; a word breaks between characters only when it is
+  wider than the line. CJK text breaks between any two characters, as before
+  (a Latin word inside CJK text stays whole). Explicit newlines are kept. One
+  rule in `backend/render/bubbles.py` `_wrap_text` and
+  `frontend/src/components/composer/pageRenderer.ts` `wrapText` (Showcase ZIP,
+  Composer export fallback), both checked against
+  `backend/tests/fixtures/wrap_cases.json`; the live Composer canvas wraps with
+  CSS. Text elements never wrap (newlines only).
 
 ## 3. Data model (contract)
 
@@ -260,6 +269,11 @@ PID=$(curl -s -X POST $BASE/api/agent/projects -H 'Content-Type: application/jso
 #    - Dialogue lines "Name：台词" (or "Name: ") mark the speaker when Name
 #      is in that panel's characters — the bubble records `speaker`, and with
 #      2+ speakers in one panel the tails point opposite ways (check preview).
+#    - Write speech, not prose. If a line does mix quotes and third-person
+#      narration ('Hi!' Yuki says softly.), assembly letters only the quoted
+#      speech and sets `speaker` when the narration names the panel character
+#      speaking (backend/prose_dialogue.py). "Name: " / "CAPTION: " lines,
+#      CJK lines and lines it can't read as prose keep their text.
 curl -s -X PUT $BASE/api/agent/projects/$PID/panels -H 'Content-Type: application/json' \
   -d '{"panels":[
     {"scene":"Rain-soaked street, girl running","characters":["Yuki"],
@@ -683,8 +697,10 @@ before SwarmUI is called.
   generated ids always comply).
 - Element `id`/`type` are immutable after creation (PATCH rejects them).
 - Known approximations: italic styles render as regular on the server;
-  bubble text auto-layout estimates CJK glyph widths (fine for CJK, rough for
-  long Latin lines); one SwarmUI backend at a time.
+  assembled horizontal bubbles are as tall as the renderer's own wrapping
+  needs (CJK: one em per character), at most 40% of the page, beyond which the
+  font shrinks; vertical ones count one em per character (fine for CJK; pass
+  `vertical: false` for Latin dialogue); one SwarmUI backend at a time.
 - `GET /api/settings/` returns the LLM `api_key` masked (`****` + last 4);
   saving it back unchanged keeps the stored key (only a freshly typed value
   replaces it).
