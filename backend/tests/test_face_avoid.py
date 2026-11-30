@@ -167,3 +167,10 @@ def test_endpoints_look_before_taking_the_lock(monkeypatch, tmp_path):
     assert handler(project_id="p", req=ns(bubbles={}, apply=True)) == ["1", "3"]
     seen.clear()
     assert handler(project_id="p", req=ns(bubbles={}, apply=False)) == []
+
+
+def test_a_narrow_shape_is_found_beside_another_balloon():
+    """Two faces side by side in a low panel: both balloons fit under them."""
+    _, marked, balloons = _build(MID, [(0.14, 0.0, 0.48, 0.47), (0.53, 0.17, 0.89, 0.64)],
+                                 box=(2, 34.67, 47, 30.67))
+    assert len(balloons) == 2 and _hidden(balloons, marked) == 0

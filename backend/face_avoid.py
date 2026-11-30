@@ -73,11 +73,11 @@ def _apart(a: dict, b: dict) -> bool:
 
 
 def _places(el: dict, shapes: Sequence[Tuple[float, Dict]], faces, room, page) -> List[Tuple[float, dict]]:
-    """(cost, placed balloon) for every grid cell, with the best shape there."""
+    """(cost, placed balloon) for every shape at every grid position, cheapest first."""
     left, top, right, bottom = room
     main = max(faces, key=lambda f: f.weight).box
     main_y = (main[1] + main[3]) / 2
-    best: Dict[Tuple[int, int], Tuple[float, dict]] = {}
+    out: List[Tuple[float, dict]] = []
     for penalty, shape in shapes:
         w, h = shape["width"], shape["height"]
         t = tail_length(w, h, page)
@@ -97,9 +97,8 @@ def _places(el: dict, shapes: Sequence[Tuple[float, Dict]], faces, room, page) -
                 cand["y"] = round(y + (t if below else 0.0), 2)
                 cost = 100 * covered(cand, faces, page) + penalty \
                     + 0.03 * math.hypot(cand["x"] - el["x"], cand["y"] - el["y"])
-                if (i, j) not in best or cost < best[(i, j)][0]:
-                    best[(i, j)] = (cost, cand)
-    return sorted(best.values(), key=lambda c: c[0])
+                out.append((cost, cand))
+    return sorted(out, key=lambda c: c[0])
 
 
 def arrange(els: List[dict], shapes: List[Sequence[Tuple[float, Dict]]], faces: List[Face],
