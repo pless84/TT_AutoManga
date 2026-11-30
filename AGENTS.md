@@ -183,7 +183,14 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   font chain (`fonts.get_font_chain`: the lettering font, then symbol fonts —
   Arial Unicode, Apple Symbols, Segoe UI Symbol, DejaVu — then the CJK/Latin
   system fallbacks), so ♪ or CJK the lettering font lacks no longer render
-  as boxes. Needs `fonttools` (in requirements.txt).
+  as boxes. Needs `fonttools` (in requirements.txt). Curly quotes
+  in Latin text (and a Latin word's apostrophe in CJK text) never use a CJK
+  font's full-width glyph when another font in the chain has a narrow one.
+- **Auto balloons** (`assembly._place_bubbles`) stay inside their panel and
+  never overlap: stacked, else side by side (in the page's reading
+  direction), else widened, else squeezed (the renderer shrinks the font).
+  Only dialogue that still doesn't fit leaves the panel, downwards: shorten it
+  or use a bigger slot.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at
   line edges are dropped; a word breaks between characters only when it is
   wider than the line. CJK text breaks between any two characters, as before

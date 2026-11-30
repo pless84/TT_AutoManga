@@ -128,7 +128,7 @@ SLOT = {"x": 2, "y": 2, "width": 47, "height": 47}
     "It’s the lifeblood of this place. I’ve just committed a cardinal sin.",
 ])
 def test_horizontal_latin_bubble_holds_its_text_at_full_size(text, shot, scale):
-    el = _make_bubble(text, SLOT, PAGE, 0, {"vertical": False}, shot=shot)
+    el = _make_bubble(text, SLOT, PAGE, {"vertical": False}, shot=shot)
     ew, eh = int(el["width"] / 100 * 600 * scale), int(el["height"] / 100 * 900 * scale)
     font = bubbles._fit_font_size(el, ew, eh, 10 * scale, False, float(scale))
     assert font.size == bubbles._styled(14 * scale, False).chain.size
@@ -136,17 +136,17 @@ def test_horizontal_latin_bubble_holds_its_text_at_full_size(text, shot, scale):
 
 def test_latin_bubble_is_not_sized_one_em_per_character():
     text = "It’s the lifeblood of this place. I’ve just committed a cardinal sin."
-    el = _make_bubble(text, SLOT, PAGE, 0, {"vertical": False})
+    el = _make_bubble(text, SLOT, PAGE, {"vertical": False})
     assert el["height"] * 9 < (-(-len(text) // 11) * 19.6 + 20) * 1.3
 
 
 def test_long_latin_bubble_is_capped():
-    el = _make_bubble("word " * 200, SLOT, PAGE, 0, {"vertical": False})
+    el = _make_bubble("word " * 200, SLOT, PAGE, {"vertical": False})
     assert el["height"] == 40.0
 
 
 def test_horizontal_cjk_bubble_size_is_unchanged():
-    el = _make_bubble("明日午时若不下雨我便砸了你这卦摊", SLOT, PAGE, 0, {"vertical": False})
+    el = _make_bubble("明日午时若不下雨我便砸了你这卦摊", SLOT, PAGE, {"vertical": False})
     assert (el["width"], el["height"]) == (30.0, round((2 * 14 * 1.4 + 20) * 1.3 / 9, 2))
 
 
@@ -155,6 +155,6 @@ def test_hostile_input_stays_fast():
     parse_dialogue("'Hi.' " + "()" * 900 + "x", CAST)
     parse_dialogue("'a " * 600, CAST)
     parse_dialogue("'a " * 20000, CAST)
-    _make_bubble("word " * 50, SLOT, {"width": 10, "height": 10 ** 9}, 0, {"vertical": False})
-    _make_bubble("word " * 50, SLOT, {"width": 600, "height": 10 ** 9}, 0, {"vertical": False})
+    _make_bubble("word " * 50, SLOT, {"width": 10, "height": 10 ** 9}, {"vertical": False})
+    _make_bubble("word " * 50, SLOT, {"width": 600, "height": 10 ** 9}, {"vertical": False})
     assert time.monotonic() - start < 5

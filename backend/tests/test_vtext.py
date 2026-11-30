@@ -94,7 +94,7 @@ def test_make_bubble_metrics_match_vtext():
     page = {"width": 600, "height": 900}
     slot = {"x": 2, "y": 2, "width": 47, "height": 47}
     text = "每日一尾金色鲤鱼"          # 8 glyphs -> single column of 8
-    el = _make_bubble(text, slot, page, 0, {}, shot=None)
+    el = _make_bubble(text, slot, page, {}, shot=None)
     assert el["bubbleType"] == "speech" and el["direction"] == "vertical"
     fs = el["fontSize"]
     inner_h = el["height"] / 100 * page["height"] - 2 * 10
@@ -111,7 +111,7 @@ def test_make_bubble_min_five_per_column():
     slot = {"x": 2, "y": 2, "width": 47, "height": 47}
     for n in (8, 10, 12, 13, 14):
         text = "字" * n
-        el = _make_bubble(text, slot, page, 0, {}, shot=None)
+        el = _make_bubble(text, slot, page, {}, shot=None)
         fs = el["fontSize"]
         inner_h = el["height"] / 100 * page["height"] - 2 * 10
         capacity = max(1, int(inner_h // (fs * CHAR_ADV)))

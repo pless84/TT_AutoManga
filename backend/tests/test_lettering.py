@@ -204,9 +204,9 @@ def test_font_caches_are_bounded_and_shrink_in_whole_pixels(monkeypatch):
     sizes = []
     real = bubbles._styled
 
-    def spy(fs, bold):
+    def spy(fs, bold, *text):
         sizes.append(fs)
-        return real(fs, bold)
+        return real(fs, bold, *text)
     monkeypatch.setattr(bubbles, "_styled", spy)
     bubbles.draw_bubble(_bubble(text="A VERY LONG LINE " * 30, fontSize=40), 200, 100, 1.0)
     assert all(float(s).is_integer() for s in sizes[1:])
