@@ -7,6 +7,7 @@ import uuid
 from typing import Callable, Dict, List, Optional, Tuple
 
 from . import face_avoid, tail_aim
+from .prompting import pronouns_for_panel
 from .prose_dialogue import quoted_speech, sentences
 from .render import bubbles
 from .render.renderer import image_rects
@@ -87,14 +88,14 @@ _OTHER_VOICE = re.compile(r"^\s*[(（\[【<＜{]|[:：]")      # a label, a brac
 
 
 def panel_dialogue(text: str, characters: List[str] = (),
-                   max_bubbles: int = 3) -> List[tuple]:
+                   max_bubbles: int = 3, pronouns: Optional[Dict[str, str]] = None) -> List[tuple]:
     """parse_dialogue's balloons as ``(speaker, text, whose)``: ``whose`` is
     the character the balloon's tail belongs to (also when only the first
     balloon of a labelled line names them), ANYONE for a line that names
     nobody, None when it may be somebody else's (an unknown name, a caption,
-    narration around a quote)."""
+    narration around a quote). ``pronouns``: see quoted_speech."""
     characters = list(characters or [])
-    parts = _dialogue_parts(text, characters, max_bubbles)
+    parts = _dialogue_parts(text, characters, max_bubbles, pronouns)
     out: List[tuple] = []
     texts, last_line, whose = [], None, None
     for who, t, group, line, plain in parts:
@@ -155,7 +156,7 @@ def split_dialogue(text: str, max_bubbles: int = 3) -> List[str]:
     return [part[1] for part in _dialogue_parts(text, [], max_bubbles)]
 
 
-def _dialogue_parts(text, characters, max_bubbles):
+def _dialogue_parts(text, characters, max_bubbles, pronouns=None):
     """``(speaker, text, quotation number or None for a plain line, line
     number (None: merged from several), the line is plain: no quotes)``."""
     if not text or not text.strip():
@@ -164,7 +165,11 @@ def _dialogue_parts(text, characters, max_bubbles):
     quotation = 0
     for n, seg in enumerate(s.strip() for s in re.split(r"[\n]+", text) if s.strip()):
         seg = _DOUBLE.sub(r"*\2*", seg)
-        quoted = quoted_speech(seg, characters)
+        quoted = quoted_speech(seg, characters, pronouns)
+        # somebody else speaks: a later "she" may be them
+        if any(who is None for who, _ in quoted) if quoted is not None else \
+                _OTHER_VOICE.search(seg) and split_speaker(seg, characters)[0] is None:
+            pronouns = None
         if quoted is not None:
             for who, speech in quoted:
                 quotation += 1
@@ -188,6 +193,25 @@ def _dialogue_parts(text, characters, max_bubbles):
             line = line if line == n else None
         out = out[:max_bubbles - 1] + [(who, merged, group, line, plain)]
     return out
+
+
+_THIRD_PERSON = re.compile(r"\b(?:she|he)\b", re.I)
+
+
+def _said(project: dict, panel: dict) -> List[tuple]:
+    """panel_dialogue of a project's panel."""
+    text, characters = panel.get("dialogue") or "", panel.get("characters") or []
+    pronouns = None
+    if _THIRD_PERSON.search(text):
+        try:
+            pronouns = pronouns_for_panel(project, panel)
+        except Exception as e:      # odd character data
+            logger.warning("pronouns not matched: %s", e)
+    return panel_dialogue(text, characters, pronouns=pronouns)
+
+
+def names_a_speaker(project: dict, panel: dict) -> bool:
+    return any(who for who, _, _ in _said(project, panel))
 
 
 def classify_bubble(text: str) -> str:
@@ -251,7 +275,7 @@ def build_page(spec: dict, project: dict,
             panel = panels.get(pid)
             if not panel:
                 continue
-            said = panel_dialogue(panel.get("dialogue") or "", panel.get("characters") or [])
+            said = _said(project, panel)
             parsed = [(who, t) for who, t, _ in said]
             speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
             opts = spec.get("bubbles") or {}

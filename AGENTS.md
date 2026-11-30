@@ -216,7 +216,10 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   panel with a local Qwen3-VL 8B, cached per picture in memory, at most 90 s
   per request, before the project lock; after a failed call none for 60 s).
   A speaker who was looked for and isn't in the picture among others, or can't
-  be pointed at clearly, gets no tail (`tailPosition: "left"`). Balloons with
+  be pointed at clearly, gets no tail (`tailPosition: "left"`). In prose
+  dialogue, "she says" / "he says" names the one character of the panel it
+  fits (by `1girl`/`1boy`, woman/man, … in every character's block), unless
+  the narration before it or an earlier line brings in somebody else. Balloons with
   no known speaker, and panels nobody was recognised in, keep the plain tails.
   `bubbles: {"aimTails": false}` turns it off for a page.
 - **Auto emphasis**: an auto balloon whose starred words read as emphasis

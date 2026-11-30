@@ -199,7 +199,7 @@ def _warm(project_id: str, req) -> None:
     if not asked or not panels:
         return
     from . import speakers
-    from .assembly import parse_dialogue
+    from .assembly import names_a_speaker
     until = time.monotonic() + speakers.MAX_WARM_SECONDS
     for panel in panels:
         if not speakers.available():
@@ -207,8 +207,7 @@ def _warm(project_id: str, req) -> None:
         if time.monotonic() > until:
             logger.warning("recognising characters stopped after %d s", speakers.MAX_WARM_SECONDS)
             return
-        if len(speakers.characters(panel)) == 1 or any(
-                who for who, _ in parse_dialogue(panel["dialogue"], panel.get("characters") or [])):
+        if len(speakers.characters(panel)) == 1 or names_a_speaker(project, panel):
             speakers.faces_by_name(project, panel, known_faces(panel["image"]), ask=True, until=until)
 
 

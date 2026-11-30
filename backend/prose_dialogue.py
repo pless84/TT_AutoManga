@@ -6,7 +6,7 @@ belongs in a balloon. :func:`quoted_speech` finds it, conservatively: a line
 it does not recognise as prose (no quotes, ``Name: text``, a scare-quoted
 word, CJK) is left to the caller as it is."""
 import re
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .render.bubbles import has_cjk
 
@@ -142,8 +142,33 @@ def _clauses(text: str) -> List[str]:
     return [c for c in re.split(r"(?<=[.!?])\s+", text.strip()) if re.search(r"\w", c)]
 
 
-def _speakers(line: str, spans: List[Span], characters: List[str]) -> List[Optional[str]]:
+# somebody else a later "she" or "he" may mean: "the nurse", a name not on the panel
+_SOMEBODY = re.compile(r"\b(?:the|an?|another|any\w+|every\w+|some\w*|one|his|her|their|my|your|our|this|that)\s+\w",
+                       re.I)
+
+
+def _pronoun_names(line: str, spans: List[Span], names, pronouns: Dict[str, str]) -> List[Tuple[str, str]]:
+    """The pronouns that can only mean one character of the panel, as
+    _names() pairs: none when the narration up to the last one brings in
+    anybody else."""
+    clauses = [c for a, b in _gaps(line, spans) for c in _clauses(line[a:b])]
+    used = [i for i, c in enumerate(clauses) if re.search(r"\b(?:she|he)\b", c, re.I)]
+    if not used or not pronouns:
+        return []
+    both = names + [(p, c) for p, c in pronouns.items()]
+    for c in clauses[:used[-1]]:
+        known = c
+        for pat, _ in names:
+            known = re.sub(rf"\b{pat}\b", "", known, flags=re.I)
+        if _subject(c, both) is None or _SOMEBODY.search(c) or re.search(r"(?<=\s)[A-ZÀ-Þ]\w", known.lstrip()):
+            return []
+    return both[len(names):]
+
+
+def _speakers(line: str, spans: List[Span], characters: List[str],
+              pronouns: Dict[str, str]) -> List[Optional[str]]:
     names = _names(characters)
+    names += _pronoun_names(line, spans, names, pronouns)
     out: List[Optional[str]] = []
     for k, (start, end, _) in enumerate(spans):
         before = _clauses(line[spans[k - 1][1] if k else 0:start])
@@ -188,9 +213,11 @@ def _is_narration(gap: str, names) -> bool:
     return True
 
 
-def quoted_speech(line: str, characters: List[str]) -> Optional[List[Tuple[Optional[str], str]]]:
+def quoted_speech(line: str, characters: List[str],
+                  pronouns: Optional[Dict[str, str]] = None) -> Optional[List[Tuple[Optional[str], str]]]:
     """``(speaker or None, text)`` for each piece of speech quoted in a prose
-    line; None when the line is not prose (letter it as it is)."""
+    line; None when the line is not prose (letter it as it is). ``pronouns``
+    (``{"she": "Ann"}``) are those that fit one character of the panel."""
     characters = [c for c in characters or [] if isinstance(c, str) and c.strip()]
     if len(line) > MAX_LINE or not any(q in line for q in _OPEN) or has_cjk(line) or is_labelled(line, characters):
         return None
@@ -201,7 +228,7 @@ def quoted_speech(line: str, characters: List[str]) -> Optional[List[Tuple[Optio
     if not all(_is_narration(line[a:b], names) for a, b in _gaps(line, spans)):
         return None
     out: List[Tuple[Optional[str], str]] = []
-    for (_, _, text), who in zip(spans, _speakers(line, spans, characters)):
+    for (_, _, text), who in zip(spans, _speakers(line, spans, characters, pronouns or {})):
         if out and out[-1][1].endswith(",") and text[:1].islower() and who in (None, out[-1][0]):
             out[-1] = (out[-1][0], f"{out[-1][1]} {text}")   # 'I think,' she says, 'we can.'
         else:

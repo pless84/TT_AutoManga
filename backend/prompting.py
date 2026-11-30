@@ -104,6 +104,30 @@ def _gender(block: str) -> Optional[str]:
     return None
 
 
+_FEMALE = re.compile(r"\b(?:woman|female|girl|lady)\b", re.I)
+_MALE = re.compile(r"\b(?:man|male|boy|gentleman)\b", re.I)
+
+
+def pronouns_for_panel(project: Dict[str, Any], panel: Dict[str, Any]) -> Dict[str, str]:
+    """``{"she": name, "he": name}`` for the pronouns that fit exactly one of
+    the panel's characters, by what their blocks say; {} unless that is clear
+    for every character."""
+    names = list({str(n).strip().lower(): str(n).strip() for n in panel.get("characters") or []
+                  if str(n).strip()}.values())
+    blocks = resolve_blocks(project) if names else {}
+    by: Dict[str, List[str]] = {"she": [], "he": []}
+    for name in names:
+        block = blocks.get(name.lower(), "")
+        tag = _gender(block)
+        if tag is None:
+            f, m = bool(_FEMALE.search(block)), bool(_MALE.search(block))
+            tag = "girl" if f and not m else "boy" if m and not f else None
+        if tag not in ("girl", "boy"):
+            return {}
+        by["she" if tag == "girl" else "he"].append(name)
+    return {p: who[0] for p, who in by.items() if len(who) == 1}
+
+
 def _without_count(block: str) -> str:
     return ", ".join(p.strip() for p in block.split(",")
                      if p.strip() and not _COUNT_TAG.match(p))
