@@ -5,7 +5,8 @@ A panel with one character and one (clearly largest) face needs no help.
 Otherwise a vision model is asked, if one is configured
 (``settings.api.visionModel``, on the same OpenAI-compatible endpoint as the
 text model; empty = never): it sees the picture with its faces numbered, and
-the characters' descriptions. Answers are cached per picture. Nothing here
+the characters' descriptions. Answers are cached per picture and kept
+through restarts (answers.py). Nothing here
 raises: unknown people are None, and tails then stay as they were.
 """
 import base64
@@ -21,12 +22,14 @@ from typing import Dict, List, Optional, Tuple
 
 import httpx
 
+from . import answers
 from .core.config import settings
 from .faces import Faces
 from .prompting import resolve_blocks
 
 logger = logging.getLogger(__name__)
 
+QUESTION = 1            # raise when _ask changes: answers on disk are then asked for again
 SIDE = 768              # longest side of the picture sent
 MAX_PEOPLE = 6
 MAX_DESCRIPTION = 300
@@ -92,6 +95,8 @@ def _recognised(project, panel, faces, names, ask, until) -> Optional[Dict[str, 
     endpoint, api_key = settings.api.endpoint.strip().rstrip("/"), (settings.api.api_key or "").strip()
     key = (endpoint, model, stamp, tuple(faces.boxes), people)
     found = _cached(key)
+    if found is None:
+        found = _remember(key, _stored(key, names, len(faces.boxes)))
     if found is None and ask:
         until = min(until or math.inf, time.monotonic() + TIMEOUT)
         if not _ask_lock.acquire(timeout=max(0.0, until - time.monotonic())):
@@ -101,13 +106,30 @@ def _recognised(project, panel, faces, names, ask, until) -> Optional[Dict[str, 
             if found is None and not _resting() and time.monotonic() < until:
                 found = _ask(endpoint, api_key, model, panel["image"], faces, people, until)
                 if found is not None:
-                    with _lock:
-                        _cache[key] = found
-                        while len(_cache) > MAX_CACHED:
-                            _cache.popitem(last=False)
+                    _remember(key, found)
+                    answers.put("people", [QUESTION, key], found)
         finally:
             _ask_lock.release()
     return found or None
+
+
+def _remember(key, found: Optional[Dict[str, int]]) -> Optional[Dict[str, int]]:
+    if found is not None:
+        with _lock:
+            _cache[key] = found
+            while len(_cache) > MAX_CACHED:
+                _cache.popitem(last=False)
+    return found
+
+
+def _stored(key, names: List[str], n: int) -> Optional[Dict[str, int]]:
+    """An earlier run's answer."""
+    found = answers.get("people", [QUESTION, key])
+    known = {name.casefold() for name in names}
+    if isinstance(found, dict) and all(
+            k in known and isinstance(v, int) and not isinstance(v, bool) and 0 <= v < n for k, v in found.items()):
+        return found
+    return None
 
 
 def _cached(key) -> Optional[Dict[str, int]]:
@@ -155,7 +177,7 @@ def _ask(endpoint: str, api_key: str, model: str, src: str, faces: Faces,
     global _failed_at
     picture = _numbered(src, faces)
     if picture is None:
-        return {}
+        return None
     n = len(faces.boxes)
     names = [name for name, _ in people]
     text = "Faces in this comic panel are marked with numbered red boxes (number above the box). Who is who?\n" \

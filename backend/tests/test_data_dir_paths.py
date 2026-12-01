@@ -15,7 +15,7 @@ _PROBE = r"""
 import json
 from backend.core import config
 from backend.api import archive, character_templates, characters, composer_templates, export, layouts
-from backend import prompting
+from backend import answers, prompting
 print(json.dumps({
     "DATA_DIR": str(config.DATA_DIR),
     "settings": str(config.SETTINGS_FILE),
@@ -28,6 +28,7 @@ print(json.dumps({
     "layouts": str(layouts.LAYOUTS_FILE),
     "archive": str(archive.ARCHIVE_DIR),
     "exports": str(export.EXPORTS_DIR),
+    "answers": str(answers.PATH),
 }))
 """
 
