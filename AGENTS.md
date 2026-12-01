@@ -240,7 +240,8 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
 - **Recognition answers** (faces found, who is who) are kept through restarts
   in `data/recognition.db` (`backend/answers.py`, SQLite), by a hash of the
   picture file, the model and what was asked; a changed picture, model or
-  character block is looked at again. Deleting the file is always safe.
+  character block is looked at again. Deleting the file is always safe; one
+  found damaged (each answer has a checksum) is deleted and started anew.
 - **Auto emphasis**: an auto balloon whose starred words read as emphasis
   (`*so*`, `**so**`; not `2 * 3 * 4`) gets `markup: "stars"`.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at

@@ -43,6 +43,89 @@ def test_a_damaged_file_is_started_anew():
     assert answers.get("faces", 1) == 2
 
 
+def _damage(old, new):
+    blob = answers.PATH.read_bytes()
+    assert old in blob
+    answers.PATH.write_bytes(blob.replace(old, new))
+
+
+def test_an_altered_answer_never_comes_back():
+    answers.put("faces", 1, {"ann": 1})
+    answers.put("faces", 2, 22)
+    _damage(b'{"ann": 1}', b'{"ann": 0}')       # one bit
+    assert answers.get("faces", 1) is None      # and the file is started anew
+    assert not answers.PATH.exists()
+    answers.put("faces", 1, {"ann": 1})
+    assert answers.get("faces", 1) == {"ann": 1} and answers.get("faces", 2) is None
+
+
+def test_another_questions_answer_never_comes_back():
+    answers.put("faces", 1, 11)
+    answers.put("faces", 2, 22)
+    with sqlite3.connect(answers.PATH) as db:
+        db.execute("UPDATE answers SET answer = (SELECT answer FROM answers WHERE key = ?)",
+                   (answers._hash("faces", 2),))
+    assert answers.get("faces", 1) is None
+
+
+@pytest.mark.parametrize("old, new", [
+    (b"SQLite format 3\x00\x10\x00\x01\x01", b"SQLite format 3\x00\x10\x00\x03\x01"),      # "readonly"
+    (b"SQLite format 3\x00\x10\x00\x01\x01", b"SQLite format 3\x00\x10\x00\x01\x03"),
+    (b"answer TEXT", b"answe\xff TEXT"),                                                      # undecodable message
+    (b"answer TEXT", b"onswer TEXT"),
+    (b"CREATE TABLE answers", b"CREATE TABLE onswers"),
+])
+@pytest.mark.parametrize("first", ["get", "put"])
+def test_any_damage_is_started_anew(old, new, first):
+    answers.put("faces", 1, 11)
+    _damage(old, new)
+    if first == "get":          # a file that only can't be written still reads right
+        assert answers.get("faces", 1) in (None, 11)
+    answers.put("faces", 2, 22)                 # kept at once, not a minute later
+    assert answers.get("faces", 2) == 22
+
+
+def test_old_journals_go_with_a_damaged_file():
+    answers.PATH.write_bytes(b"not a database" * 100)
+    journals = [answers.PATH.with_name(answers.PATH.name + end) for end in ("-journal", "-wal", "-shm")]
+    for journal in journals:
+        journal.write_bytes(b"old")
+    assert answers.get("faces", 1) is None
+    assert not answers.PATH.exists() and not any(j.exists() for j in journals)
+
+
+@pytest.mark.parametrize("message", ["database is locked", "unable to open database file", "disk I/O error",
+                                     "database or disk is full"])
+def test_a_sound_file_is_kept(monkeypatch, message):
+    answers.put("faces", 1, 11)
+
+    def fail():
+        raise sqlite3.OperationalError(message)
+    with monkeypatch.context() as m:
+        m.setattr(answers, "_open", fail)
+        assert answers.get("faces", 1) is None
+        answers.put("faces", 2, 22)
+    monkeypatch.setattr(answers, "_failed_at", None)
+    assert answers.get("faces", 1) == 11
+
+
+def test_a_write_protected_file_is_kept(monkeypatch):
+    answers.put("faces", 1, 11)
+    answers.PATH.chmod(0o444)
+    try:
+        answers.put("faces", 2, 22)
+        monkeypatch.setattr(answers, "_failed_at", None)
+        assert answers.get("faces", 1) == 11
+    finally:
+        answers.PATH.chmod(0o644)
+
+
+def test_a_file_already_started_anew_is_kept():
+    answers.put("faces", 1, 11)
+    assert answers._broke(answers._Damaged("seen in the file before"), (0, 0))
+    assert answers.get("faces", 1) == 11
+
+
 def test_an_unusable_place_is_left_alone(monkeypatch, tmp_path):
     (tmp_path / "file").write_text("x")
     monkeypatch.setattr(answers, "PATH", tmp_path / "file" / "recognition.db")
