@@ -124,7 +124,7 @@ export function promptForPanel(panel: Panel, format: PromptFormat): string {
 
 /** Guess the prompt format from a SwarmUI model name. */
 export function guessPromptFormat(model: string): PromptFormat {
-  return /qwen|flux|hidream|wan|sd3|kolors/i.test(model) ? 'prose' : 'danbooru';
+  return /qwen|flux|hidream|wan|sd3|kolors|z[-_ ]?image/i.test(model) ? 'prose' : 'danbooru';
 }
 
 /** Panels with an empty scene, as 1-based numbers (the backend rejects them). */
@@ -149,7 +149,7 @@ export function movePanel<T>(list: T[], from: number, to: number): T[] {
 
 /** Style presets offered on the Look step. A preset with a ``model`` sets the
  *  project's model too (settings.model): its words were tuned on that model. */
-export const STYLE_PRESETS: { id: string; prompt: string; model?: string }[] = [
+export const STYLE_PRESETS: { id: string; prompt: string; model?: string; steps?: number; cfgScale?: number }[] = [
   { id: 'manga', prompt: 'monochrome manga, screentone, clean ink lineart, high contrast' },
   { id: 'western', prompt: 'western comic book style, bold ink outlines, flat colors, halftone shading' },
   // painterly semi-realistic anime: fine glowing hair strands, warm rim light,
@@ -161,6 +161,10 @@ export const STYLE_PRESETS: { id: string; prompt: string; model?: string }[] = [
   { id: 'watercolor', prompt: 'watercolor illustration, soft washes, paper texture, muted palette' },
   { id: 'ink', prompt: 'chinese ink painting style, ink (medium), muted colors, brush strokes' },
   { id: 'noir', prompt: 'noir comic, heavy shadows, black and white, dramatic lighting' },
+  // Comic Studio's look: Z-Image Turbo, a few-step prose model that burns at
+  // the usual 28 steps / CFG 7, so the preset brings its own steps and CFG
+  { id: 'painted', model: 'ZImage/z_image_turbo_bf16.safetensors', steps: 9, cfgScale: 1,
+    prompt: 'Semi-realistic painted graphic novel, fine hatching, visible brushwork, warm painterly shading, cinematic intimate framing. No text, lettering, borders or speech bubbles.' },
 ];
 
 /** Vertical balloons suit CJK dialogue; Latin text set vertically reads one

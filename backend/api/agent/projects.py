@@ -272,6 +272,11 @@ class ProjectSettingsUpdate(BaseModel):
     # the SwarmUI model this project's pictures are painted with when a
     # request names none ("" = the global settings' model)
     model: Optional[str] = None
+    # its sampling steps (1-150) and CFG scale (0-30, > 0) for requests that
+    # name none, e.g. a few-step turbo model at CFG 1; 0 = unset (the global
+    # settings apply)
+    steps: Optional[int] = None
+    cfgScale: Optional[float] = None
     bible: Optional[str] = None   # free-text story bible: worldview, recap,
                                   # established locations/props — for the
                                   # agent's own continuity across chapters
@@ -297,6 +302,21 @@ def put_project_settings(project_id: str, req: ProjectSettingsUpdate):
             cfg["model"] = model
         else:
             cfg.pop("model", None)
+    # checked against None, not truthiness: 0 is the explicit "unset"
+    if req.steps is not None:
+        if not 0 <= req.steps <= 150:
+            raise HTTPException(status_code=400, detail="steps must be 1-150, or 0 (unset)")
+        if req.steps:
+            cfg["steps"] = req.steps
+        else:
+            cfg.pop("steps", None)
+    if req.cfgScale is not None:
+        if not 0 <= req.cfgScale <= 30:
+            raise HTTPException(status_code=400, detail="cfgScale must be 0-30 (0 = unset)")
+        if req.cfgScale:
+            cfg["cfgScale"] = req.cfgScale
+        else:
+            cfg.pop("cfgScale", None)
     if req.contentRating is not None:
         rating = req.contentRating.strip().lower()
         if rating not in ("", "sfw", "mature"):

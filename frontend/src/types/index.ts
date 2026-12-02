@@ -56,6 +56,9 @@ export interface ProjectSettings {
   contentRating?: ContentRating;
   // the SwarmUI model this project is drawn with; unset = Settings' model
   model?: string;
+  // its sampling steps / CFG scale (e.g. a turbo model's 9 / 1); unset = Settings'
+  steps?: number;
+  cfgScale?: number;
 }
 
 export interface PromptPreset {

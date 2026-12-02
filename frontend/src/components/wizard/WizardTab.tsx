@@ -87,7 +87,8 @@ export function WizardTab() {
         ) : <>
         {state.step === 'story' && <StoryStep key={project?.id || 'new'} {...stepProps} />}
         {state.step === 'panels' && <PanelsStep key={project?.id} {...stepProps} />}
-        {state.step === 'look' && <LookStep {...stepProps} swarmModel={settings.swarmui.currentModel} />}
+        {state.step === 'look' && <LookStep {...stepProps} swarmModel={settings.swarmui.currentModel}
+          swarmSteps={settings.swarmui.currentSteps} swarmCfg={settings.swarmui.currentCfgScale} />}
         {state.step === 'art' && <ArtStep {...stepProps} />}
         {state.step === 'pages' && <PagesStep {...stepProps} />}
         {state.step === 'finish' && (

@@ -16,6 +16,10 @@ const en = {
   dialogue: 'One line per bubble. Write "Name: line" to mark who speaks.',
   save: 'Keep these changes',
   cancel: 'Discard these changes',
+  select: 'Click to see this panel on its page in the preview',
+  openInComposer: 'Open this page in the Composer to adjust frames and balloons',
+  togglePreview: 'Show or hide the page preview',
+  retry: 'Load the pages again',
 };
 
 export default en;

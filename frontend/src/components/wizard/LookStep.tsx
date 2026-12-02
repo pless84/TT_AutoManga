@@ -3,18 +3,21 @@ import { FiImage, FiUser } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
 import { useWizardTips } from '../../i18n/tips/wizard';
 import type { Tips } from '../../i18n/tips';
-import { STYLE_PRESETS, castFromPanels, guessPromptFormat, findInLibrary, libraryLook, modelLabel } from './wizardLogic';
+import { STYLE_PRESETS, castFromPanels, guessPromptFormat, findInLibrary, libraryLook, modelLabel, type PromptFormat } from './wizardLogic';
 import { characterPrompt, previewKey, previewPrompt, useStylePreviews, type PreviewState } from './stylePreviews';
 import { api } from '../../api/client';
 import { thumbUrl } from '../../api/thumbs';
 import { Nav, Tip, type StepProps, type W } from './wizardShared';
 
-function StyleCard({ label, style, model, selected, onSelect, selectTip, keyOf, previews, canDraw, onDraw, w, tip, compact }: {
-  label: string; style: string; model: string; selected: boolean; onSelect: () => void; selectTip: string;
-  keyOf: (s: string, m: string) => string; previews: PreviewState; canDraw: boolean;
-  onDraw: (s: string, m: string) => void; w: W; tip: Tips['wizard']; compact?: boolean;
+/** How a style is previewed: its model, prompt format and own steps/CFG. */
+interface Look { style: string; model: string; format: PromptFormat; steps?: number; cfgScale?: number }
+
+function StyleCard({ label, look, selected, onSelect, selectTip, keyOf, previews, canDraw, onDraw, w, tip, compact }: {
+  label: string; look: Look; selected: boolean; onSelect: () => void; selectTip: string;
+  keyOf: (l: Look) => string; previews: PreviewState; canDraw: boolean;
+  onDraw: (l: Look) => void; w: W; tip: Tips['wizard']; compact?: boolean;
 }) {
-  const key = keyOf(style, model);
+  const key = keyOf(look);
   const url = previews.images[key];
   const pending = !!previews.pending[key];
   const error = previews.errors[key];
@@ -29,7 +32,7 @@ function StyleCard({ label, style, model, selected, onSelect, selectTip, keyOf, 
         </span>
         <span className="wizard-style-label">{label}</span>
       </button>
-      <button type="button" className="btn btn-ghost wizard-style-draw" onClick={() => onDraw(style, model)}
+      <button type="button" className="btn btn-ghost wizard-style-draw" onClick={() => onDraw(look)}
         disabled={!canDraw || pending} data-tip={error ? `${tip.look.previewFailed} ${error}` : url ? tip.look.redraw : tip.look.preview}>
         {pending ? w.look.previewing : url ? w.look.redraw : w.look.preview}
         {error && !pending ? ' ⚠' : ''}
@@ -38,7 +41,8 @@ function StyleCard({ label, style, model, selected, onSelect, selectTip, keyOf, 
   );
 }
 
-export function LookStep({ state, update, project, refresh, run, busy, goTo, w, panels, swarmModel, library }: StepProps & { swarmModel: string }) {
+export function LookStep({ state, update, project, refresh, run, busy, goTo, w, panels, swarmModel, swarmSteps, swarmCfg, library }:
+  StepProps & { swarmModel: string; swarmSteps: number; swarmCfg: number }) {
   const tip = useWizardTips();
   const cast = useMemo(() => castFromPanels(panels), [panels]);
   const [style, setStyle] = useState(project?.settings?.style || '');
@@ -49,6 +53,9 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
   });
   // the project's own model (a preset may bring one); '' = Settings' model
   const [model, setModel] = useState<string>((project?.settings?.model as string | undefined) || '');
+  // and its own steps/CFG (a turbo model's preset brings them); unset = Settings'
+  const [steps, setSteps] = useState<number | undefined>(project?.settings?.steps || undefined);
+  const [cfgScale, setCfgScale] = useState<number | undefined>(project?.settings?.cfgScale || undefined);
   const activeModel = model || swarmModel;
   const guessed = guessPromptFormat(activeModel || '');
 
@@ -60,38 +67,48 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
       .catch(() => setSwarm('down'));
   }, []);
   const previews = useStylePreviews();
-  const keyOf = (s: string, m: string) => previewKey(m, state.promptFormat, s);
-  // each preset is previewed with its own model, the custom style with this comic's
-  const presetModel = (p: { model?: string }) => p.model || swarmModel;
-  const drawStyles = (styles: { style: string; model: string }[]) => previews.draw(
-    styles.map(({ style: s, model: m }) => ({
-      key: keyOf(s, m), prompt: previewPrompt(state.promptFormat, s), model: m || undefined })),
+  const keyOf = (l: Look) => previewKey(l.model, l.format, l.style, l);
+  // each preset is previewed with its own model (in that model's prompt format)
+  // and steps/CFG, the custom style with this comic's
+  const presetLook = (p: (typeof STYLE_PRESETS)[number]): Look => ({
+    style: p.prompt, model: p.model || swarmModel,
+    format: p.model ? guessPromptFormat(p.model) : state.promptFormat, steps: p.steps, cfgScale: p.cfgScale,
+  });
+  const ownLook: Look = { style, model: activeModel, format: state.promptFormat, steps, cfgScale };
+  // steps/CFG are always sent: the project's own would otherwise apply to every preview
+  const sampling = (l: Look) => ({ steps: l.steps || swarmSteps, cfgScale: l.cfgScale || swarmCfg });
+  const drawStyles = (looks: Look[]) => previews.draw(
+    looks.map(l => ({
+      key: keyOf(l), prompt: previewPrompt(l.format, l.style), model: l.model || undefined,
+      format: l.format, ...sampling(l) })),
     { format: state.promptFormat, projectId: project?.id },
   );
-  const missing = STYLE_PRESETS.filter(p => !previews.images[keyOf(p.prompt, presetModel(p))]
-    && !previews.pending[keyOf(p.prompt, presetModel(p))]);
-  const previewAll = () => { void drawStyles(missing.map(p => ({ style: p.prompt, model: presetModel(p) }))); };
+  const missing = STYLE_PRESETS.map(presetLook).filter(l => !previews.images[keyOf(l)] && !previews.pending[keyOf(l)]);
+  const previewAll = () => { void drawStyles(missing); };
   const canDraw = swarm === 'ok' && !busy;
   const previewProps = {
     keyOf, previews, canDraw,
-    onDraw: (s: string, m: string) => { void drawStyles([{ style: s, model: m }]); },
+    onDraw: (l: Look) => { void drawStyles([l]); },
     w, tip,
   };
   const pickPreset = (p: (typeof STYLE_PRESETS)[number]) => {
     setStyle(p.prompt);
     setModel(p.model || '');
+    setSteps(p.steps);
+    setCfgScale(p.cfgScale);
     if (p.model) update({ promptFormat: guessPromptFormat(p.model) });
   };
+  const useDefaultModel = () => { setModel(''); setSteps(undefined); setCfgScale(undefined); };
 
   // one character alone in the chosen style and model ("Render in this style")
   const lookOf = (n: string) => {
     const lib = findInLibrary(n, library);
     return (blocks[n] || '').trim() || (lib ? libraryLook(lib) : '');
   };
-  const charKey = (n: string) => `char|${keyOf(style, activeModel)}|${lookOf(n).toLowerCase()}`;
+  const charKey = (n: string) => `char|${keyOf(ownLook)}|${lookOf(n).toLowerCase()}`;
   const renderChar = (n: string) => {
     void previews.draw([{ key: charKey(n), prompt: characterPrompt(state.promptFormat, lookOf(n), style),
-      model: activeModel || undefined }], { format: state.promptFormat, projectId: project?.id });
+      model: activeModel || undefined, ...sampling(ownLook) }], { format: state.promptFormat, projectId: project?.id });
   };
 
   const save = () => run('save', async () => {
@@ -102,7 +119,8 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
       ...cast.filter(n => (blocks[n] || '').trim()).map(n => ({ name: n, prompt_block: blocks[n].trim() })),
     ];
     await api.put(`/api/agent/projects/${encodeURIComponent(project.id)}/settings`, {
-      json: { style, characters: chars, model },
+      // 0 clears the project's steps/CFG (Settings' apply)
+      json: { style, characters: chars, model, steps: steps || 0, cfgScale: cfgScale || 0 },
     });
     await refresh(state.projectId);
     goTo('art');
@@ -115,7 +133,7 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
         <div className="wizard-styles">
           {STYLE_PRESETS.map(p => (
             <StyleCard key={p.id} label={w.look.presets[p.id as keyof typeof w.look.presets]}
-              style={p.prompt} model={presetModel(p)} selected={style === p.prompt} onSelect={() => pickPreset(p)}
+              look={presetLook(p)} selected={style === p.prompt} onSelect={() => pickPreset(p)}
               selectTip={tip.look.preset} {...previewProps} />
           ))}
         </div>
@@ -128,10 +146,15 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
             {swarm === 'down' ? w.look.previewOffline : swarm === 'ok' ? w.look.previewHint : ''}
           </span>
         </div>
-        {model && (
+        {(model || steps || cfgScale) && (
           <div className="wizard-preview-bar">
-            <span className="text-sm text-secondary" data-tip={tip.look.model}>{fill(w.look.model, { name: modelLabel(model) })}</span>
-            <button type="button" className="btn btn-ghost" onClick={() => setModel('')} data-tip={tip.look.useDefaultModel}>
+            {model && <span className="text-sm text-secondary" data-tip={tip.look.model}>{fill(w.look.model, { name: modelLabel(model) })}</span>}
+            {(steps || cfgScale) && (
+              <span className="text-sm text-secondary" data-tip={tip.look.sampling}>
+                {[steps && fill(w.look.steps, { n: steps }), cfgScale && fill(w.look.cfg, { n: cfgScale })].filter(Boolean).join(' · ')}
+              </span>
+            )}
+            <button type="button" className="btn btn-ghost" onClick={useDefaultModel} data-tip={tip.look.useDefaultModel}>
               {w.look.useDefaultModel}
             </button>
           </div>
@@ -140,7 +163,7 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
           <textarea className="input textarea" rows={2} value={style} placeholder={w.look.stylePlaceholder}
             onChange={e => setStyle(e.target.value)} data-tip={tip.look.style} />
           {style.trim() && !STYLE_PRESETS.some(p => p.prompt === style) && (
-            <StyleCard label={w.look.yourStyle} style={style} model={activeModel} selected onSelect={() => {}}
+            <StyleCard label={w.look.yourStyle} look={ownLook} selected onSelect={() => {}}
               selectTip={tip.look.style} compact {...previewProps} />
           )}
         </div>
