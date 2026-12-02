@@ -185,20 +185,24 @@ def known_faces(src: str) -> Optional[Faces]:
     return faces_of(src, detect=False)
 
 
-def detect_first(handler=None, *, specs=None):
+def detect_first(handler=None, *, specs=None, warm=None):
     """For page-building endpoints: look for faces and speakers in the panels
     about to be used, and place the balloons, BEFORE the handler (and its
     project lock) runs, so all the slow parts are remembered by then.
     ``specs(project, req)``: the page specs the request builds (default: its
-    own, or its ``add`` entries)."""
+    own, or its ``add`` entries). ``warm(**kwargs)``: does all that itself
+    instead (warm_reletter)."""
     if handler is None:
-        return functools.partial(detect_first, specs=specs)
+        return functools.partial(detect_first, specs=specs, warm=warm)
 
     @functools.wraps(handler)
     def wrapper(*args, **kwargs):
         try:
             if _model_stamp() is not None:
-                _warm(kwargs["project_id"], kwargs["req"], specs)
+                if warm is not None:
+                    warm(**kwargs)
+                else:
+                    _warm(kwargs["project_id"], kwargs["req"], specs)
         except Exception as e:
             logger.debug("page not prepared: %s", e)
         return handler(*args, **kwargs)
@@ -233,6 +237,36 @@ def _warm(project_id: str, req, specs_of=None) -> None:
     if panels:
         _warm_pages(project, specs_of(project, req) if specs_of else
                     (s.model_dump() for s in specs if _auto(s) and hasattr(s, "model_dump")))
+
+
+def warm_reletter(project_id: str, page_id: str, req, **_) -> None:
+    """detect_first for re-lettering a page: its panels' faces and speakers,
+    then the balloon placements (assembly.reletter_page on a copy)."""
+    import copy
+    from .assembly import page_panels, reletter_page
+    from .speakers import known_faces_by_name
+    from .storage.manager import storage
+    if not _auto(req):
+        return
+    project = storage.load_project(project_id) or {}
+    page = next((p for p in project.get("composerPages", []) if p.get("id") == page_id), None)
+    if page is None:
+        return
+    panels = [p for _, p in page_panels(page, project) if p.get("dialogue")]
+    until = time.monotonic() + MAX_WARM_SECONDS
+    for panel in panels:
+        if time.monotonic() > until:
+            logger.warning("face detection stopped after %d s", MAX_WARM_SECONDS)
+            break
+        faces_of(panel["image"])
+    if _option(req, "aimTails"):
+        _warm_people(project, panels)
+    if panels:
+        try:
+            reletter_page(copy.deepcopy(page), project, known_faces, known_faces_by_name,
+                          getattr(req, "bubbles", None) or {})
+        except Exception as e:      # the handler reports it
+            logger.debug("page not prepared: %s", e)
 
 
 def _warm_people(project: dict, panels: list) -> None:

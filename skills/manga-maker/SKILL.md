@@ -260,7 +260,9 @@ auto-number `panel_1..n`.
 - Pages: `GET /api/agent/templates` (slot counts — query, don't memorize),
   `POST .../pages` `{template:{kind:"builtin",id}|{kind:"rows",rows:[..]},
   panel_ids, reading, name, dynamic}`, `GET/DELETE .../pages/{pgid}`,
-  `PUT .../pages/order`, `POST .../pages/{pgid}/elements`,
+  `PUT .../pages/order`, `POST .../pages/{pgid}/reletter` (re-letter in
+  place from the panels' current dialogue; auto balloons replaced),
+  `POST .../pages/{pgid}/elements`,
   `PATCH/DELETE .../pages/{pgid}/elements/{elid}`,
   `GET .../pages/{pgid}/preview.png?scale=N`,
   `POST /api/agent/projects/{id}/plan-pages`, `POST .../cover`,

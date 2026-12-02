@@ -343,6 +343,7 @@ def build_page(spec: dict, project: dict,
 
     # --- auto bubbles ---
     if (spec.get("bubbles") or {}).get("mode", "auto") != "none":
+        opts = spec.get("bubbles") or {}
         z = max((e.get("zIndex", 0) for e in page["elements"]), default=0) + 1
         for slot, pid in zip(slots, panel_ids):
             panel = panels.get(pid)
@@ -350,39 +351,192 @@ def build_page(spec: dict, project: dict,
                 continue
             if until is not None and time.monotonic() > until:
                 break
-            said = _said(project, panel, blocks)
-            parsed = [(who, t) for who, t, _ in said]
-            speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
-            opts = spec.get("bubbles") or {}
-            found, at = None, None
-            if said and faces_of and slot["type"] == "image" and not slot.get("rotation"):
-                try:
-                    found = faces_of(slot["src"])
-                    if found and people_of and opts.get("aimTails", True):
-                        at = _speaker_faces([whose for _, _, whose in said], panel, people_of(project, panel, found))
-                except Exception as e:
-                    logger.warning("speakers not looked for: %s", e)
-            els = _balloons([t for _, t in parsed], slot, page, opts, reading, panel.get("shot"), found, at, fonts)
-            for (speaker, _, whose), el in zip(said, els):
-                if el:
-                    speaker = speaker or (whose if isinstance(whose, str) else None)
-                    if speaker:
-                        el["speaker"] = speaker
-                        # two speakers in one panel: point each one's tail a
-                        # different way so the reader can tell them apart
-                        # (heuristic — PATCH tailPosition after preview if the
-                        # characters stand the other way around)
-                        if len(speakers) >= 2:
-                            first = speakers[0]
-                            el["tailPosition"] = "left" if speaker == first else "right"
-                    el["zIndex"] = z
-                    z += 1
-                    page["elements"].append(el)
-            if at:
-                try:
-                    _aim_tails(els, at, slot, page, found)
-                except Exception as e:
-                    logger.warning("tails not aimed: %s", e)
+            els, z = _letter_slot(project, panel, slot, page, opts, reading, blocks, fonts,
+                                  faces_of, people_of, z)
+            page["elements"].extend(els)
+    page["reading"] = reading
+    return page, warnings
+
+
+def _letter_slot(project: dict, panel: dict, slot: dict, page: dict, opts: dict, reading: str,
+                 blocks: Callable, fonts, faces_of: Optional[Callable], people_of: Optional[Callable],
+                 z: int) -> Tuple[List[dict], int]:
+    """A panel's auto balloons for its frame ``slot`` (marked ``auto``), with
+    zIndex from ``z`` on; returns them and the next zIndex. Their tails are
+    aimed against ``page``'s geometry; the caller adds them to the page."""
+    said = _said(project, panel, blocks)
+    parsed = [(who, t) for who, t, _ in said]
+    speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
+    found, at = None, None
+    if said and faces_of and slot["type"] == "image" and not slot.get("rotation"):
+        try:
+            found = faces_of(slot["src"])
+            if found and people_of and opts.get("aimTails", True):
+                at = _speaker_faces([whose for _, _, whose in said], panel, people_of(project, panel, found))
+        except Exception as e:
+            logger.warning("speakers not looked for: %s", e)
+    els = _balloons([t for _, t in parsed], slot, page, opts, reading, panel.get("shot"), found, at, fonts)
+    out: List[dict] = []
+    for (speaker, _, whose), el in zip(said, els):
+        if el:
+            speaker = speaker or (whose if isinstance(whose, str) else None)
+            if speaker:
+                el["speaker"] = speaker
+                # two speakers in one panel: point each one's tail a
+                # different way so the reader can tell them apart
+                # (heuristic — PATCH tailPosition after preview if the
+                # characters stand the other way around)
+                if len(speakers) >= 2:
+                    first = speakers[0]
+                    el["tailPosition"] = "left" if speaker == first else "right"
+            el["zIndex"] = z
+            el["auto"] = True
+            z += 1
+            out.append(el)
+    if at:
+        try:
+            _aim_tails(els, at, slot, page, found)
+        except Exception as e:
+            logger.warning("tails not aimed: %s", e)
+    return out, z
+
+
+RELETTER_OPTIONS = ("avoidFaces", "aimTails")
+
+
+def image_key(url: str) -> str:
+    """An image URL reduced for comparison, like the Storyboard's
+    normalizeImageUrl: no origin, no ``w=`` thumbnail query. Data and blob
+    URLs are compared as they are."""
+    if re.match(r"(?i)(data|blob):", url):
+        return url
+    url = re.sub(r"(?i)^https?://[^/]+", "", url)
+    path, sep, query = url.partition("?")
+    if not sep:
+        return path
+    rest = "&".join(q for q in query.split("&") if q and q.split("=", 1)[0] != "w")
+    return path + ("?" + rest if rest else "")
+
+
+def _frame_sources(el: dict) -> List[str]:
+    if el.get("type") == "image":
+        return [s for s in (el.get("src"), el.get("originalSrc")) if isinstance(s, str) and s]
+    if el.get("type") == "page-image":
+        return [el["src"]] if isinstance(el.get("src"), str) and el["src"] else []
+    return []
+
+
+def page_panels(page: dict, project: dict) -> List[Tuple[dict, dict]]:
+    """(frame, panel) for each project panel shown on ``page``: the frame is
+    the image element (else page-image) whose src or originalSrc is the
+    panel's picture; each panel and each frame at most once."""
+    by_image: Dict[str, dict] = {}
+    for panel in project.get("panels", []):
+        if isinstance(panel.get("image"), str) and panel["image"]:
+            by_image.setdefault(image_key(panel["image"]), panel)
+    pairs: List[Tuple[dict, dict]] = []
+    used = set()
+    for kind in ("image", "page-image"):
+        for el in page.get("elements", []):
+            if el.get("type") != kind:
+                continue
+            for src in _frame_sources(el):
+                panel = by_image.get(image_key(src))
+                if panel is not None and id(panel) not in used:
+                    used.add(id(panel))
+                    pairs.append((el, panel))
+                    break
+    return pairs
+
+
+def _row(el: dict) -> int:
+    return round((el.get("y") or 0) / ROW_BUCKET)
+
+
+def _infer_reading(pairs: List[Tuple[dict, dict]], project: dict) -> str:
+    """rtl or ltr, from frames sharing a row: rtl when the earlier panel is
+    on the right. No evidence: rtl (the builder's default)."""
+    rank = {id(p): i for i, p in enumerate(project.get("panels", []))}
+    votes = {"rtl": 0, "ltr": 0}
+    for i, (a, pa) in enumerate(pairs):
+        for b, pb in pairs[i + 1:]:
+            if _row(a) != _row(b) or (a.get("x") or 0) == (b.get("x") or 0):
+                continue
+            first, second = (a, b) if rank[id(pa)] < rank[id(pb)] else (b, a)
+            votes["rtl" if (first.get("x") or 0) > (second.get("x") or 0) else "ltr"] += 1
+    return "ltr" if votes["ltr"] > votes["rtl"] else "rtl"
+
+
+def _centre_in(el: dict, box: dict) -> bool:
+    cx = (el.get("x") or 0) + (el.get("width") or 0) / 2
+    cy = (el.get("y") or 0) + (el.get("height") or 0) / 2
+    x, y = box.get("x") or 0, box.get("y") or 0
+    return x <= cx <= x + (box.get("width") or 0) and y <= cy <= y + (box.get("height") or 0)
+
+
+def reletter_page(page: dict, project: dict,
+                  faces_of: Optional[Callable] = None,
+                  people_of: Optional[Callable] = None,
+                  opts: Optional[dict] = None) -> Tuple[dict, List[str]]:
+    """Letter ``page`` (in place) again from its panels' current dialogue.
+    Frames, pictures, text/SFX and page-images stay as they are; the auto
+    balloons (``auto: true``; on a page without any such mark, every balloon
+    centred in a frame showing a panel) are replaced by new ones placed like
+    build_page places them. A frame showing no panel keeps its balloons.
+    ``opts``: avoidFaces / aimTails (default on). Returns (page, warnings)."""
+    opts = dict(opts or {})
+    bad = [k for k in opts if k not in RELETTER_OPTIONS]
+    if bad:
+        raise ValueError(f"unknown bubble option(s): {', '.join(sorted(bad))}")
+    if any(not isinstance(v, bool) for v in opts.values()):
+        raise ValueError("avoidFaces and aimTails must be true or false")
+    warnings: List[str] = []
+    elements = page.setdefault("elements", [])
+    pairs = page_panels(page, project)
+    reading = page.get("reading") if page.get("reading") in ("rtl", "ltr") else _infer_reading(pairs, project)
+    page["reading"] = reading
+    matched = [frame for frame, _ in pairs]
+    unmatched = [el for el in elements if el.get("type") == "image" and _frame_sources(el)
+                 and all(el is not f for f in matched)]
+    if unmatched:
+        warnings.append(f"{len(unmatched)} frame(s) without a matching panel: their balloons are kept")
+
+    marked = any(el.get("type") == "bubble" and el.get("auto") is True for el in elements)
+
+    def stale(el: dict) -> bool:
+        if el.get("type") != "bubble":
+            return False
+        if marked:      # a balloon of a frame that shows no panel stays
+            return el.get("auto") is True and (any(_centre_in(el, f) for f in matched)
+                                               or not any(_centre_in(el, f) for f in unmatched))
+        return any(_centre_in(el, f) for f in matched)
+
+    replaced = [el for el in elements if stale(el)]
+    page["elements"] = elements = [el for el in elements if not stale(el)]
+    # letter like the balloons being replaced (a page built with vertical:
+    # false or its own fontSize); with none, vertical only for CJK dialogue
+    if replaced:
+        vertical = sum(el.get("direction") == "vertical" for el in replaced) * 2 > len(replaced)
+        sizes = [el["fontSize"] for el in replaced if isinstance(el.get("fontSize"), (int, float))]
+    else:
+        vertical = any(bubbles.has_cjk(p.get("dialogue") or "") for _, p in pairs)
+        sizes = []
+    opts = dict(opts, vertical=vertical, fontSize=max(sizes) if sizes else 14)
+    pairs.sort(key=lambda fp: (_row(fp[0]), (fp[0].get("x") or 0) if reading == "ltr" else -(fp[0].get("x") or 0)))
+    blocks = block_reader(project)
+    fonts = fonts_stamp()
+    z = max((e.get("zIndex", 0) for e in elements), default=0) + 1
+    for frame, panel in pairs:
+        # faces belong to the panel's picture: a frame showing another file
+        # (a crop whose originalSrc is the picture) is lettered without them
+        own = image_key(frame.get("src") or "") == image_key(panel["image"])
+        els, z = _letter_slot(project, panel, dict(frame, src=panel["image"]), page, opts, reading, blocks, fonts,
+                              faces_of if own else None, people_of, z)
+        if not els:
+            warnings.append(f"panel {panel.get('id')}: no dialogue")
+        elements.extend(els)
+    if not pairs:
+        warnings.append("no frame on this page shows a storyboard panel")
     return page, warnings
 
 

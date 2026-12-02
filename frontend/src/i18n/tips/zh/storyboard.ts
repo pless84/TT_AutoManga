@@ -16,6 +16,7 @@ const zh: typeof en = {
   cancel: '放弃修改',
   select: '点击后在预览中查看这个分镜所在的页面',
   openInComposer: '在编辑器中打开这一页，调整画框和气泡',
+  rebuildPage: '按当前台词重新给这一页排气泡。画框、图片和音效字保持不变，气泡会被替换。',
   togglePreview: '显示或隐藏页面预览',
   retry: '重新加载页面',
 };

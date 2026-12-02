@@ -28,7 +28,7 @@ Human ──UI────> /api/*      ──┴──> project.json (panels + 
 Start the server: `python -m backend.main 5180` (probe: `GET /api/health`).
 CLI alternative: `python -m backend.agent_cli <cmd>` (set `AUTOMANGA_URL` to
 override the base URL).
-MCP alternative: `python -m backend.mcp_server` exposes the same API as 30
+MCP alternative: `python -m backend.mcp_server` exposes the same API as 31
 typed MCP tools (any MCP client; `render_page_preview` returns image
 content). A portable workflow skill lives at `skills/manga-maker/SKILL.md`
 (agentskills.io format).
@@ -244,6 +244,12 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   found damaged (each answer has a checksum) is deleted and started anew.
 - **Auto emphasis**: an auto balloon whose starred words read as emphasis
   (`*so*`, `**so**`; not `2 * 3 * 4`) gets `markup: "stars"`.
+- **Auto marks**: balloons lettered by page assembly carry `auto: true`
+  (bubbles you add yourself don't), and built pages store their `reading`
+  (`rtl`/`ltr`). Re-lettering (`POST …/pages/{page}/reletter`, §4 5c)
+  replaces exactly the `auto` balloons; a balloon edited by hand in the
+  Composer keeps its mark, so it is replaced too. Copy a balloon's text into
+  a new bubble (or PATCH `auto: false`) to keep it through a re-letter.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at
   line edges are dropped; a word breaks between characters only when it is
   wider than the line. CJK text breaks between any two characters, as before
@@ -274,7 +280,10 @@ panels: Panel[], composerPages: ComposerPage[], settings }`.
   prompt: { turbo?, tags?, negativePrompt?, seed?, removeBG? },
   image?: "<asset URL or data URL>" }`.
 - **ComposerPage**: `{ id, name, templateId, width, height, order,
-  elements: ComposerElement[] }`.
+  reading?, elements: ComposerElement[] }` (`reading`: `rtl`|`ltr`, set on
+  pages built since re-lettering exists). Pages don't record their panel
+  ids: a panel is on a page when an `image` (or `page-image`) element's
+  `src`/`originalSrc` is its picture.
 - **ComposerElement**: base `{ id, type, x, y, width, height, rotation,
   zIndex, locked, visible, corners?, frameBorderWidth? }` plus type fields
   (`src` for images, `content/fontSize/...` for text, `bubbleType/text/...`
@@ -426,6 +435,21 @@ curl -s -X PUT $BASE/api/agent/projects/$PID/pages/order -H 'Content-Type: appli
 #     warnings}], removed, page_ids} (page_ids = the new full order):
 curl -s -X POST $BASE/api/agent/projects/$PID/pages/replace -H 'Content-Type: application/json' \
   -d '{"add":[{"template":{"kind":"builtin","id":"manga-4"},"panel_ids":["panel_1"]}],"remove":["<old page>"]}'
+#     Re-letter a page in place after editing dialogue (the Storyboard's
+#     "Rebuild this page"): frames, pictures, corners, text/SFX and
+#     page-images stay; the `auto` balloons (on a page built before those
+#     marks, every balloon centred in a frame that shows a panel) are replaced
+#     by balloons placed as the builder places them, from each panel's
+#     current dialogue. Frames are matched to panels by picture URL (origin
+#     and `?w=` ignored); a frame showing no panel keeps its balloons. Reading
+#     order: the page's `reading`, else inferred from frames sharing a row
+#     (rtl when unsure) and stored. New balloons take the direction and
+#     largest fontSize of the ones they replace (none: vertical only for
+#     CJK dialogue). Body optional: {"bubbles": {"avoidFaces", "aimTails"}}
+#     (both default true; anything else is a 400); 404 for an unknown page.
+#     Faces/speakers are looked for before the project lock, like page builds.
+#     → {page, warnings} (e.g. "panel panel_3: no dialogue"). MCP: reletter_page.
+curl -s -X POST $BASE/api/agent/projects/$PID/pages/<PAGE_ID>/reletter
 # 5d. Cover page: full-bleed art + outlined title, inserted as page 1.
 #     Generate art first (POST /generate kind="cover"), or reuse a panel:
 curl -s -X POST $BASE/api/agent/projects/$PID/cover -H 'Content-Type: application/json' \

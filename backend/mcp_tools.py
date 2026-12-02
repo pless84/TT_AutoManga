@@ -256,6 +256,14 @@ async def delete_page(project_id: str, page_id: str) -> Dict[str, Any]:
     return await _call("DELETE", f"/api/agent/projects/{project_id}/pages/{page_id}")
 
 
+async def reletter_page(project_id: str, page_id: str,
+                        avoid_faces: bool = True, aim_tails: bool = True) -> Dict[str, Any]:
+    """Letter a page again from its panels' current dialogue: frames,
+    pictures, SFX text and page-images stay; the auto balloons are replaced."""
+    return await _call("POST", f"/api/agent/projects/{project_id}/pages/{page_id}/reletter",
+                       json={"bubbles": {"avoidFaces": avoid_faces, "aimTails": aim_tails}})
+
+
 async def reorder_pages(project_id: str, page_ids: List[str]) -> Dict[str, Any]:
     """Set a new full page order; page_ids must list every existing page id."""
     return await _call("PUT", f"/api/agent/projects/{project_id}/pages/order",

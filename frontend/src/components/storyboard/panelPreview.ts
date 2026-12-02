@@ -53,3 +53,28 @@ export function findPanelOnPages(
 export function defaultPreviewPanel<T extends Pick<Panel, 'image'>>(panels: T[]): T | undefined {
   return panels.find(p => !!p.image) ?? panels[0];
 }
+
+/** The lettering fields of panels shown on `page` that the Storyboard
+    changed and the server doesn't have yet: one PATCH body per panel id.
+    Only panels the server knows (same id) are included. */
+export function dialogueUpdates(
+  page: Pick<ComposerPage, 'elements'>,
+  local: Pick<Panel, 'id' | 'image' | 'dialogue' | 'characters'>[],
+  server: Pick<Panel, 'id' | 'dialogue' | 'characters'>[],
+): { id: string; updates: Partial<Pick<Panel, 'dialogue' | 'characters'>> }[] {
+  const shown = new Set((page.elements || []).flatMap(elementSources).map(normalizeImageUrl));
+  const stored = new Map(server.map(p => [p.id, p]));
+  const out: { id: string; updates: Partial<Pick<Panel, 'dialogue' | 'characters'>> }[] = [];
+  for (const panel of local) {
+    const known = stored.get(panel.id);
+    if (!known || !panel.image || !shown.has(normalizeImageUrl(panel.image))) continue;
+    const updates: Partial<Pick<Panel, 'dialogue' | 'characters'>> = {};
+    if ((panel.dialogue ?? '') !== (known.dialogue ?? '')) updates.dialogue = panel.dialogue ?? '';
+    if (Array.isArray(panel.characters)
+      && JSON.stringify(panel.characters) !== JSON.stringify(known.characters ?? [])) {
+      updates.characters = panel.characters;
+    }
+    if (Object.keys(updates).length) out.push({ id: panel.id, updates });
+  }
+  return out;
+}

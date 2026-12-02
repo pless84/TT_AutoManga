@@ -507,8 +507,27 @@ export function StoryboardTab() {
           border-radius: var(--radius-sm);
           background: var(--bg-tertiary);
         }
-        .sb-preview-open {
-          align-self: flex-start;
+        .sb-preview-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: var(--space-sm);
+        }
+        .sb-spin {
+          animation: spin 1s linear infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .sb-spin { animation: none; }
+        }
+        .sb-preview-rebuild-error {
+          margin: 0;
+          font-size: 12px;
+          color: var(--error);
+        }
+        .sb-preview-warnings {
+          margin: 0;
+          padding-left: 1.2em;
+          font-size: 12px;
+          color: var(--text-muted);
         }
         .sb-preview-note {
           margin: 0;

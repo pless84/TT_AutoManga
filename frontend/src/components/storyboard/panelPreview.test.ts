@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ComposerElement, ComposerPage } from '../../types';
-import { defaultPreviewPanel, findPanelOnPages, normalizeImageUrl } from './panelPreview';
+import { defaultPreviewPanel, dialogueUpdates, findPanelOnPages, normalizeImageUrl } from './panelPreview';
 
 const base = { x: 0, y: 0, width: 50, height: 50, rotation: 0, zIndex: 1, locked: false, visible: true };
 
@@ -78,5 +78,31 @@ describe('defaultPreviewPanel', () => {
     const none = [{ image: undefined }, { image: undefined }];
     expect(defaultPreviewPanel(none)).toBe(none[0]);
     expect(defaultPreviewPanel([])).toBeUndefined();
+  });
+});
+
+describe('dialogueUpdates', () => {
+  const pg = page('p1', 0, [img('e1', `http://host${A}?w=256`)]);
+
+  it('sends changed dialogue and characters of panels on the page', () => {
+    const local = [
+      { id: 'a', image: A, dialogue: 'new', characters: ['Ann', 'Bob'] },
+      { id: 'b', image: B, dialogue: 'elsewhere', characters: [] },
+    ];
+    const server = [
+      { id: 'a', dialogue: 'old', characters: ['Ann'] },
+      { id: 'b', dialogue: 'other', characters: [] },
+    ];
+    expect(dialogueUpdates(pg, local, server)).toEqual([
+      { id: 'a', updates: { dialogue: 'new', characters: ['Ann', 'Bob'] } },
+    ]);
+  });
+
+  it('skips unchanged panels and panels the server lacks', () => {
+    const local = [
+      { id: 'a', image: A, dialogue: 'same', characters: ['Ann'] },
+      { id: 'x', image: A, dialogue: 'new', characters: [] },
+    ];
+    expect(dialogueUpdates(pg, local, [{ id: 'a', dialogue: 'same', characters: ['Ann'] }])).toEqual([]);
   });
 });
