@@ -668,6 +668,21 @@ false. SwarmUI downloads the IP-Adapter model and CLIP-Vision encoders
 (~6.6 GB) on the first such generation; after that a referenced panel costs
 about 12% more time than a plain one (62 s vs 55 s at 1024², 28 steps).
 
+**Only what the model can use** (`backend/model_compat.py`): a LoRA, whether a
+panel character's, the request's or the global one, is sent only to a model of
+its family, and a sheet only to an SDXL or SD1.5 model (the families SwarmUI
+has IP-Adapters for). Families come from SwarmUI's `architecture` metadata
+(`ListModels`, looked up at most once a minute). So on Z-Image (the "Painted
+graphic novel" style) the SDXL character LoRAs, their trigger words and the
+sheets are left out. Each one left out is recorded in `injected` as
+`{"kind": "lora-skipped" | "reference-skipped", "name", "reason"}`. Sent anyway
+they did nothing: Z-Image ignores an SDXL LoRA, and for a sheet SwarmUI
+fetched the SD1.5 IP-Adapter, a picture failing when that download failed.
+When a model's or LoRA's architecture is unknown (SwarmUI unreachable, an
+unclassified file), everything is sent as before. A `<lora:…>` tag written in
+the prompt itself is SwarmUI's to read and is not checked. On such a model,
+a character's likeness rests on its prompt block alone: write it as prose.
+
 **Consistency & continuity tools**: fixed seeds make style-reproducible runs;
 `init_image` (+`init_creativity` 0-1) runs img2img against an asset or data
 URL — feed the previous panel (low creativity ~0.4-0.6) or a character sheet

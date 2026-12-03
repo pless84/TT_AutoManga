@@ -258,6 +258,27 @@ async def generate(payload: Dict[str, Any], *, prompt_blocks: bool = True,
     # (+ a solo panel's character sheet as an IP-Adapter reference)
     injected: List[Dict[str, Any]] = []
     ref_kwargs: Dict[str, Any] = {}
+    # LoRAs and sheets go only to a model that can use them (model_compat):
+    # an SDXL LoRA or sheet on Z-Image is left out and recorded
+    from ..model_compat import ipadapter_fits, lookup, lora_fits
+    archs = await lookup()
+    model_arch = archs.model(model)
+
+    def lora_skip(name: str) -> Optional[str]:
+        lora_arch = archs.lora(name)
+        if lora_fits(model_arch, lora_arch):
+            return None
+        return f"{lora_arch} LoRA on a {model_arch} model"
+
+    if loras:
+        kept = []
+        for l in loras:
+            reason = lora_skip(l.name)
+            if reason:
+                injected.append({"kind": "lora-skipped", "name": l.name, "reason": reason})
+            else:
+                kept.append(l)
+        loras = kept or None
     if payload.get("inject_characters", True) and project:
         from ..prompting import (apply_conditioning, blocks_for_panel, cast_composition,
                                  ipadapter_args,
@@ -299,11 +320,17 @@ async def generate(payload: Dict[str, Any], *, prompt_blocks: bool = True,
             # the panel characters' trained LoRAs + trigger words, merged with the
             # request/global LoRAs (a panel character's weight wins)
             prompt, loras, lora_injected = apply_conditioning(prompt, loras, project, panel,
-                                                              sep=sep)
+                                                              sep=sep, skip=lora_skip)
             injected.extend(lora_injected)
             # a solo panel's character sheet guides it through IP-Adapter
             # (the character's refWeight > 0; the sheet itself is not echoed)
             ref_kwargs = ipadapter_args(reference_for_panel(project, panel))
+            if ref_kwargs and not ipadapter_fits(model_arch):
+                ref_name = next(str(n).strip() for n in panel.get("characters") or []
+                                if str(n).strip())
+                injected.append({"kind": "reference-skipped", "name": ref_name,
+                                 "reason": f"no IP-Adapter for a {model_arch} model"})
+                ref_kwargs = {}
             if ref_kwargs:
                 ref_name = next(str(n).strip() for n in panel.get("characters") or []
                                 if str(n).strip())

@@ -417,16 +417,22 @@ def merge_loras(base: Optional[List[LoraConfig]],
 
 def apply_conditioning(prompt: str, base_loras: Optional[List[LoraConfig]],
                        project: Dict[str, Any], panel: Dict[str, Any],
-                       sep: str = ", "):
+                       sep: str = ", ", skip=None):
     """Add a panel's character LoRAs and trigger words to a generation:
     returns ``(prompt, loras, injected)``. A LoRA the prompt already tags
     (``<lora:name:w>``, e.g. a converted comic panel's) and a trigger word it
-    already contains are left as they are."""
+    already contains are left as they are. ``skip(name)`` -> a reason to
+    leave a LoRA out (the model can't use it; ``model_compat``), recorded as
+    ``lora-skipped`` with no trigger word, or None to add it."""
     low = prompt.lower()
     injected = []
     panel_loras = []
     for l, trigger in _panel_loras(project, panel):
         if f"<lora:{l.name.lower()}:" in low:
+            continue
+        reason = skip(l.name) if skip else None
+        if reason:
+            injected.append({"kind": "lora-skipped", "name": l.name, "reason": reason})
             continue
         panel_loras.append(l)
         if trigger and trigger.lower() not in low:
