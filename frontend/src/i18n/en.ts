@@ -673,6 +673,8 @@ export const en = {
     generating: 'Generating...',
     appearance: 'Appearance',
     appearancePlaceholder: 'Physical appearance description for AI generation...',
+    appearanceProse: 'Appearance (prose)',
+    appearanceProsePlaceholder: 'The same look in sentences, for prose models: a tall woman in her thirties with...',
     save: 'Save',
     cancel: 'Cancel',
     name: 'Name',

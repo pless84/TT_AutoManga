@@ -293,7 +293,7 @@ async def generate(payload: Dict[str, Any], *, prompt_blocks: bool = True,
             if prompt_blocks:
                 # who is in the picture (tag models): the people count up front,
                 # each character placed, negatives against a merged/extra person
-                blocks = blocks_for_panel(project, panel)
+                blocks = blocks_for_panel(project, panel, prose=not tags)
                 cast = {"head": "", "blocks": blocks, "negative": ""}
                 if tags:
                     cast = cast_composition(blocks, payload.get("prompt") or "")

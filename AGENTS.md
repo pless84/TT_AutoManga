@@ -611,6 +611,16 @@ project `settings.style` is appended to every panel prompt; for each character
 named on the panel, its `prompt_block` (project → global Characters library)
 is appended. Set them via `PUT /api/agent/projects/{id}/settings`.
 
+**Prose looks**: a library character's `appearance` is a tag list, which SDXL
+models want. It may also carry `appearanceProse`, the same look written as
+sentences (Characters tab "Appearance (prose)", or `PATCH /api/characters/<id>
+{"appearanceProse": "..."}`; text or null, else 422; stored trimmed, empty =
+null). A `prompt_format: "prose"` generation (Z-Image, Qwen, the "Painted
+graphic novel" style) injects it instead of `appearance`, falling back to
+`appearance` when it is empty. The Wizard's look step starts a prose project's
+characters from it too. A project's own `prompt_block` still wins over both.
+The content rating reads it for minor terms, like `appearance`.
+
 **Per-character LoRAs**: a character in the global library (`data/characters.json`,
 `GET/PATCH /api/characters/{id}`) may carry `lora: {name, weight, trigger}` —
 `name` is SwarmUI's LoRA name relative to `Models/Lora` without extension

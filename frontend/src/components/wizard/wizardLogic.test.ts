@@ -108,6 +108,14 @@ describe('character library', () => {
     expect(libraryLook(lib[1])).toBe('Street kid');
     expect(libraryLook(lib[2])).toBe('');
   });
+  it('uses the prose look for prose prompts, else the tag look', () => {
+    const yuki = { name: 'Yuki', appearance: '1girl, white hair', appearanceProse: 'a young woman with white hair' };
+    expect(libraryLook(yuki, 'prose')).toBe('a young woman with white hair');
+    expect(libraryLook(yuki, 'danbooru')).toBe('1girl, white hair');
+    expect(libraryLook(yuki)).toBe('1girl, white hair');
+    expect(libraryLook({ ...yuki, appearanceProse: '  ' }, 'prose')).toBe('1girl, white hair');
+    expect(libraryLook(lib[0], 'prose')).toBe('1girl, white hair');
+  });
   it('suggests picked, then comic, then library names, minus the panel\'s own', () => {
     expect(castSuggestions(['yuki'], ['Ren'], ['Kai', 'Yuki'], lib)).toEqual(['Ren', 'Kai', 'Old Mo']);
     expect(castSuggestions([], [], [], lib, 2)).toEqual(['Yuki', 'Ren']);

@@ -35,7 +35,7 @@ export function CharacterTab() {
   const { t } = useTranslation();
   const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', description: '', appearance: '' });
+  const [editForm, setEditForm] = useState({ name: '', description: '', appearance: '', appearanceProse: '' });
   // the LoRA form: name '' = none; trigger '' falls back to the LoRA's own
   const [loraForm, setLoraForm] = useState({ name: '', weight: DEFAULT_LORA_WEIGHT, trigger: '' });
   const [swarmLoras, setSwarmLoras] = useState<SwarmLora[]>([]);
@@ -132,7 +132,7 @@ export function CharacterTab() {
   };
 
   const startEdit = (char: Character) => {
-    setEditForm({ name: char.name, description: char.description, appearance: char.appearance || '' });
+    setEditForm({ name: char.name, description: char.description, appearance: char.appearance || '', appearanceProse: char.appearanceProse || '' });
     setLoraForm({ name: char.lora?.name || '', weight: char.lora?.weight ?? DEFAULT_LORA_WEIGHT, trigger: char.lora?.trigger || '' });
     setRefWeight(char.refWeight || 0);
     setAgeText(char.age != null ? String(char.age) : '');
@@ -398,7 +398,7 @@ export function CharacterTab() {
                 />
               </div>
               <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', marginBottom: '4px', fontSize: '13px' }}>{t.characters.description}</label>
+                <label style={{ display: 'block', marginBottom: '4px', fontSize: '13px' }}>{t.characters.desc}</label>
                 <textarea
                   className="input"
                   style={{ width: '100%' }}
@@ -418,6 +418,19 @@ export function CharacterTab() {
                   onChange={e => setEditForm({ ...editForm, appearance: e.target.value })}
                   data-tip={tip.appearance}
                   placeholder={t.characters.appearancePlaceholder}
+                />
+              </div>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', marginBottom: '4px', fontSize: '13px' }} htmlFor="char-appearance-prose">{t.characters.appearanceProse}</label>
+                <textarea
+                  id="char-appearance-prose"
+                  className="input"
+                  style={{ width: '100%' }}
+                  rows={2}
+                  value={editForm.appearanceProse}
+                  onChange={e => setEditForm({ ...editForm, appearanceProse: e.target.value })}
+                  data-tip={tip.appearanceProse}
+                  placeholder={t.characters.appearanceProsePlaceholder}
                 />
               </div>
               <div style={{ marginBottom: '12px' }}>
@@ -598,6 +611,13 @@ export function CharacterTab() {
                     <div>
                       <h4 style={{ marginBottom: '6px', fontSize: '13px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t.characters.appearance}</h4>
                       <p style={{ fontSize: '14px', lineHeight: '1.6', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{selectedChar.appearance}</p>
+                    </div>
+                  )}
+
+                  {selectedChar.appearanceProse && (
+                    <div style={{ marginTop: '16px' }}>
+                      <h4 style={{ marginBottom: '6px', fontSize: '13px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t.characters.appearanceProse}</h4>
+                      <p style={{ fontSize: '14px', lineHeight: '1.6', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{selectedChar.appearanceProse}</p>
                     </div>
                   )}
 

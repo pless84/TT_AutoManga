@@ -178,6 +178,8 @@ export interface Character {
   name: string;
   description: string;
   appearance?: string;
+  // the look as prose, used instead of ``appearance`` for prose prompts
+  appearanceProse?: string | null;
   image?: string;
   sourcePanelIds: string[];
   lora?: CharacterLora | null;
