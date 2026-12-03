@@ -32,7 +32,15 @@ const NOT_NAMES = new Set([
   // a writer's script: "VISUAL: ...", "SFX: ...", "TEXT: ...", "ISSUE: #1"
   'visual', 'visuals', 'description', 'action', 'fx', 'sound', 'text', 'screen', 'sign',
   'message', 'box', 'issue', 'artist', 'letterer', 'series',
+  // devices that "speak" in a script: "PHONE: where are you?"
+  'phone', 'radio', 'tv', 'intercom', 'speaker', 'loudspeaker', 'pa', 'voicemail', 'laptop', 'computer',
+  'notification', 'email', 'monitor',
 ]);
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** "a customer", "the Subaru", "her Subaru": what follows these is a thing or a role */
+const DETERMINER = 'a|an|the|her|his|my|your|their|our|its|this|that|these|those|another|every|each|some|any';
 
 /** "Marcus's" → "Marcus", "He's" / "I've" → "He" / "I": the word without
  *  its possessive or contraction ending. */
@@ -105,6 +113,16 @@ export function storyNames(text: string, max = 12): string[] {
       if (!(sp && m.index! <= line.indexOf(sp[1]))) add(m[0], 1);
     }
   }
+  // a word seen more often right after "a" / "the" / "her" ... than as a name mid-sentence is a thing or a role
+  // ("the Subaru", "a customer" ... "CUSTOMER: Two lattes"), not a person; "a jade pendant" once doesn't undo Jade
+  const plain = text.replace(/`[^`\n]*`/g, ' ');
+  const thingLike = (name: string) => {
+    const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${DETERMINER})\\s+(${escape(name)})(?![\\p{L}\\p{N}_])`, 'giu');
+    const hits = [...plain.matchAll(re)];
+    const capitalised = hits.filter(m => /^\p{Lu}/u.test(m[1])).length;
+    const asName = (midSentence.get(name.toLowerCase()) || 0) - capitalised;
+    return hits.length > Math.max(0, asName);
+  };
   const nameLike = (k: string) => {
     const mid = midSentence.get(k) || 0;
     const low = lower.get(k) || 0;
@@ -114,6 +132,7 @@ export function storyNames(text: string, max = 12): string[] {
   return [...counts.values()]
     .filter(e => {
       const k = e.name.toLowerCase();
+      if (thingLike(e.name)) return false;
       if (speakers.has(k)) return e.score >= 3;
       return e.n >= 2 && nameLike(k);
     })
@@ -122,7 +141,6 @@ export function storyNames(text: string, max = 12): string[] {
     .map(e => e.name);
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Replaces every name in `swaps` (from → to) at once, so swapping two people
