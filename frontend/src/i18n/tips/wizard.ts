@@ -11,6 +11,8 @@ const en = {
   story: {
     name: 'The comic\'s title. You can change it later.',
     importFile: 'Load your story from a .md or .txt file (UTF-8, UTF-16 or GBK). You can also drop the file on the box.',
+    writerPrompt: 'Show a prompt for ChatGPT, Claude or another AI, so it writes your story as a comic script this wizard reads well',
+    copyPrompt: 'Copy the prompt to the clipboard',
     castAdd: 'Use {name} from your library in this comic',
     castRemove: 'Stop using {name} in this comic',
     swapPick: 'Choose a library character to take {name}\'s place everywhere in the story',

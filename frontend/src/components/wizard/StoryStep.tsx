@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { FiUpload, FiUser, FiEdit3 } from 'react-icons/fi';
+import { useEffect, useRef, useState } from 'react';
+import { FiUpload, FiUser, FiEdit3, FiFileText, FiCopy, FiCheck } from 'react-icons/fi';
 import { fill } from '../../hooks/useTranslation';
 import { useWizardTips } from '../../i18n/tips/wizard';
 import { useStoryImport } from '../storyboard/useStoryImport';
 import { castNote } from './wizardLogic';
+import { STORY_WRITER_PROMPT } from './storyWriterPrompt';
 import { CastSwap } from './CastSwap';
 import { api } from '../../api/client';
 import { thumbUrl } from '../../api/thumbs';
@@ -61,6 +62,17 @@ export function StoryStep({ state, update, project, refresh, run, busy, goTo, w,
     if (p) goTo('panels');
   });
 
+  const [showPrompt, setShowPrompt] = useState(false);
+  const [copied, setCopied] = useState<'' | 'done' | 'select'>('');
+  const promptBox = useRef<HTMLTextAreaElement>(null);
+  const copyPrompt = () => {
+    const shown = (s: 'done' | 'select') => { setCopied(s); setTimeout(() => setCopied(''), s === 'done' ? 1500 : 4000); };
+    // no clipboard (plain http on a LAN address) or no permission: select the text for Ctrl+C
+    const selectIt = () => { promptBox.current?.focus(); promptBox.current?.select(); shown('select'); };
+    if (!navigator.clipboard) return selectIt();
+    navigator.clipboard.writeText(STORY_WRITER_PROMPT).then(() => shown('done'), selectIt);
+  };
+
   const count = ['~1-2', '~3-4', '~5-6', '~7-8', '~10+'][state.detailLevel - 1];
   const storyImport = useStoryImport(state.storyText, text => update({ storyText: text }));
 
@@ -76,6 +88,12 @@ export function StoryStep({ state, update, project, refresh, run, busy, goTo, w,
         <div className="wizard-field-head">
           <label htmlFor="wizard-story-text">{w.story.text}</label>
           {storyImport.fileInput}
+          {STORY_WRITER_PROMPT && (
+            <button type="button" className={`btn btn-ghost wizard-head-push${showPrompt ? ' is-on' : ''}`}
+              aria-expanded={showPrompt} onClick={() => setShowPrompt(v => !v)} data-tip={tip.story.writerPrompt}>
+              <FiFileText size={14} /> {w.story.writerPrompt}
+            </button>
+          )}
           <button type="button" className="btn btn-ghost" onClick={storyImport.open} disabled={!!busy}
             data-tip={tip.story.importFile}>
             <FiUpload size={14} /> {w.story.importFile}
@@ -86,6 +104,19 @@ export function StoryStep({ state, update, project, refresh, run, busy, goTo, w,
           onChange={e => update({ storyText: e.target.value })}
           {...storyImport.dropProps}
           placeholder={w.story.textPlaceholder} data-tip={tip.story.text} />
+        {showPrompt && STORY_WRITER_PROMPT && (
+          <div className="wizard-writer-prompt">
+            <div className="wizard-field-head">
+              <span className="text-sm text-muted">{w.story.writerPromptHint}</span>
+              <button type="button" className="btn btn-secondary" onClick={copyPrompt} data-tip={tip.story.copyPrompt}>
+                {copied === 'done' ? <FiCheck size={14} /> : <FiCopy size={14} />}{' '}
+                {copied === 'done' ? w.story.copied : copied === 'select' ? w.story.copySelect : w.story.copyPrompt}
+              </button>
+            </div>
+            <textarea ref={promptBox} className="input textarea" readOnly rows={12} value={STORY_WRITER_PROMPT}
+              aria-label={w.story.writerPrompt} onFocus={e => e.currentTarget.select()} />
+          </div>
+        )}
       </div>
 
       {library.length > 0 && (
