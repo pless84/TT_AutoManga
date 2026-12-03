@@ -25,6 +25,7 @@ const en = {
   promptSystemPrompt: 'Instructions the AI follows when turning a panel into an image prompt (Prompt Lab). Empty uses the built-in ones.',
   // image generator (SwarmUI)
   swarmAddress: 'Where SwarmUI runs, usually http://127.0.0.1:7801',
+  llmTest: 'Send one tiny request with the endpoint, key and model above (saved or not) and show the answer',
   swarmTest: 'Check that SwarmUI answers at this address',
   swarmPreset: 'Load a saved set of model, size, steps, LoRAs and prompt suffix. Changing any of them switches back to Custom.',
   swarmPresetSave: 'Save the current model, size, steps, LoRAs and suffix as a named preset',

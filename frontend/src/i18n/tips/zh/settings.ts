@@ -21,6 +21,7 @@ const zh: typeof en = {
   promptPresetDelete: '删除与下面指令一致的预设',
   promptSystemPrompt: 'AI 把分镜写成图像提示词（提示词页面）时遵循的指令。留空使用内置指令。',
   swarmAddress: 'SwarmUI 的地址，通常是 http://127.0.0.1:7801',
+  llmTest: '用上面的地址、密钥和模型（无论是否已保存）发送一个很小的请求，并显示回答',
   swarmTest: '检查这个地址上的 SwarmUI 是否响应',
   swarmPreset: '载入保存的模型、尺寸、步数、LoRA 和提示词后缀。改动其中任何一项会切回“自定义”。',
   swarmPresetSave: '把当前的模型、尺寸、步数、LoRA 和后缀存为命名预设',

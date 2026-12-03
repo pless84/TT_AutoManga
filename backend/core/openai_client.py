@@ -225,6 +225,56 @@ class OpenAIClient:
         elif own_key is not None:
             self.update_config(api_key=own_key)
 
+    async def ping(self, timeout: float = 60.0) -> Dict[str, Any]:
+        """One tiny chat request (Settings → API "Test"): ``{ok, model, reply,
+        durationMs}`` or ``{ok: False, error, hint, status}``. Never raises."""
+        import time
+        base = (self.endpoint or "").strip().rstrip("/")
+        if not base:
+            return {"ok": False, "status": None, "error": "No API endpoint set.",
+                    "hint": "Enter the endpoint, e.g. https://api.openai.com/v1 or http://127.0.0.1:1234/v1 for LM Studio."}
+        url = f"{base}/chat/completions"
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        payload: Dict[str, Any] = {"messages": [{"role": "user", "content": "Reply with the word OK."}],
+                                   "max_tokens": 16}
+        if self.model:
+            payload["model"] = self.model
+        started = time.monotonic()
+        try:
+            async with httpx.AsyncClient(timeout=timeout, trust_env=False, http2=False) as http_client:
+                response = await http_client.post(url, headers=headers, json=payload)
+        except httpx.TimeoutException:
+            return {"ok": False, "status": None, "error": f"No answer from {url} within {int(timeout)} s.",
+                    "hint": "The server is reachable but slow: a large model may still be loading. Try again in a moment."}
+        except httpx.HTTPError as e:
+            return {"ok": False, "status": None, "error": f"Could not reach {url}: {e}",
+                    "hint": "Check the address and that the server (LM Studio, Ollama, …) is running."}
+        ms = int((time.monotonic() - started) * 1000)
+        if response.status_code != 200:
+            body = (response.text or "")[:300]
+            try:
+                err = response.json().get("error")
+                body = (err.get("message") if isinstance(err, dict) else err) or body
+            except Exception:
+                pass
+            status = response.status_code
+            hint = ("The API key was rejected: check it." if status in (401, 403)
+                    else "The endpoint usually ends in /v1 (e.g. http://127.0.0.1:1234/v1), and the model name must exist there."
+                    if status == 404
+                    else "Check the model name: the server did not accept the request." if status in (400, 422)
+                    else "The server had a problem; see its log (a crashed model in LM Studio?).")
+            return {"ok": False, "status": status, "error": f"HTTP {status}: {body}".strip(), "hint": hint}
+        try:
+            data = response.json()
+            reply = data["choices"][0]["message"].get("content") or ""
+        except Exception:
+            return {"ok": False, "status": 200, "error": f"{url} answered, but not an OpenAI-compatible reply.",
+                    "hint": "The endpoint usually ends in /v1 (e.g. http://127.0.0.1:1234/v1)."}
+        return {"ok": True, "model": data.get("model") or self.model or "", "reply": reply.strip()[:200],
+                "durationMs": ms}
+
     async def chat_completion(self, messages: list, temperature: float = None,
                               system_prompt: str = None,
                               response_format: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
