@@ -29,6 +29,9 @@ const NOT_NAMES = new Set([
   'format', 'theme', 'themes', 'characters', 'cast', 'location', 'locations', 'time', 'date', 'author',
   'writer', 'status', 'notes', 'style', 'mood', 'audience', 'accessible', 'accessibility', 'words',
   'draft', 'version', 'language', 'pov', 'tags', 'warnings', 'content', 'premise', 'subtitle',
+  // a writer's script: "VISUAL: ...", "SFX: ...", "TEXT: ...", "ISSUE: #1"
+  'visual', 'visuals', 'description', 'action', 'fx', 'sound', 'text', 'screen', 'sign',
+  'message', 'box', 'issue', 'artist', 'letterer', 'series',
 ]);
 
 /** "Marcus's" → "Marcus", "He's" / "I've" → "He" / "I": the word without
@@ -36,8 +39,10 @@ const NOT_NAMES = new Set([
 const CLITIC = /['’](?:s|ve|ll|d|re|m|t)$/i;
 const bare = (word: string) => word.replace(CLITIC, '');
 
-const SPEAKER = /^[\s>*_-]*([^\s:：*_"“”()[\]]{1,24})[*_]*\s*[:：]/;
-const WORD = /\p{Lu}[\p{Ll}\p{M}'’-]*\p{Ll}/gu;
+/** "Name: line", also with a script's tags: "MAYA (O.S.): line" */
+const SPEAKER = /^[\s>*_-]*([^\s:：*_"“”()[\]]{1,24})[*_]*(?:\s*\([^)\n]{0,24}\))?\s*[:：]/;
+/** a capitalised word; a capital and a hyphen ("T-shirt", "X-ray") is not one */
+const WORD = /\p{Lu}(?:\p{Ll}[\p{Ll}\p{M}'’-]*)?\p{Ll}/gu;
 /** a word written in lowercase: "only", "sorry" */
 const LOWER_WORD = /(?<![\p{L}\p{M}'’-])\p{Ll}[\p{Ll}\p{M}'’-]*/gu;
 /** what may sit between a sentence's end and the next word: quotes (straight
