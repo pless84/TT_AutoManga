@@ -89,6 +89,10 @@
 .wizard-field-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-sm); }
 .wizard-field-head label { font-weight: 600; font-size: 14px; }
 .wizard-field-head .btn { display: inline-flex; align-items: center; gap: var(--space-xs); padding: 4px 10px; font-size: 13px; }
+.wizard-field-head .wizard-head-push { margin-left: auto; }
+.wizard-field-head .btn.is-on { background: var(--bg-tertiary, rgba(127, 127, 127, 0.15)); }
+.wizard-writer-prompt { display: flex; flex-direction: column; gap: var(--space-xs); margin-top: var(--space-sm); }
+.wizard-writer-prompt textarea { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
 .wizard-range-labels { display: flex; justify-content: space-between; font-size: 11px; }
 
 .wizard-choice { display: flex; flex-wrap: wrap; gap: var(--space-sm); }

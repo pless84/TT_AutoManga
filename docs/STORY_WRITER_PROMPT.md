@@ -6,6 +6,11 @@ tab's upload converts to a `.comic` script (`convert.js` in the Comics repo).
 After uploading, check the `warnings` and any `// TODO` lines (missing look,
 age or gender), then run Plan before painting.
 
+The Create wizard's Story step shows this prompt with a Copy button ("Prompt for
+a writer AI"). It reads the ````text block below at build time
+(`frontend/src/components/wizard/storyWriterPrompt.ts`), so edit it here and
+rebuild the frontend.
+
 To use the AutoManga API directly instead, ask for JSON panels (`scene`,
 `characters`, `dialogue` as `Name: line`, `shot`) as in AGENTS.md §4 step 2;
 the rules below still apply.

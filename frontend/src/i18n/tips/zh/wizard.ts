@@ -9,6 +9,8 @@ const zh: typeof en = {
   story: {
     name: '漫画标题，之后可以修改。',
     importFile: '从 .md 或 .txt 文件载入故事（支持 UTF-8、UTF-16、GBK），也可以把文件直接拖到文本框里。',
+    writerPrompt: '显示一段给 ChatGPT、Claude 等 AI 的提示词，让它把故事写成本向导容易读懂的漫画脚本',
+    copyPrompt: '把提示词复制到剪贴板',
     castAdd: '在本漫画中使用角色库里的 {name}',
     castRemove: '不再在本漫画中使用 {name}',
     swapPick: '选择角色库中的角色，在整个故事里替换 {name}',
