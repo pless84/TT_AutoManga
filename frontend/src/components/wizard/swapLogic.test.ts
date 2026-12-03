@@ -76,6 +76,23 @@ JADE: Next holiday, I'm coming back.\\
 MAYA (O.S.): I'll keep your favourite slope ready.`;
     expect(storyNames(story)).toEqual(['Jade', 'Maya']);
   });
+  it('skips devices, unnamed roles and things after "the" / "her"', () => {
+    const story = `PANEL 1\\
+VISUAL: wide, Jade parks her old Subaru outside the cafe. The Subaru steams in the cold.\\
+PHONE: where are you?\\
+JADE: On my way.\\
+PANEL 2\\
+VISUAL: medium, Maya serves a customer while Jade waits by the Subaru.\\
+CUSTOMER: Two lattes, please.\\
+CUSTOMER (O.S.): And a muffin.\\
+MAYA: Coming up.`;
+    expect(storyNames(story)).toEqual(['Jade', 'Maya']);
+  });
+  it('keeps a name the story once uses as a word ("a jade pendant")', () => {
+    const story = `Jade lost a jade pendant on the bridge. Later Jade searched, and Maya helped Jade. Then Jade smiled.
+MAYA: Here it is.`;
+    expect(storyNames(story)).toEqual(expect.arrayContaining(['Jade', 'Maya']));
+  });
   it('ignores a capitalised word seen only once', () => {
     expect(storyNames('Once upon a time, Mira walked home.')).toEqual([]);
   });
