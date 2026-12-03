@@ -3,6 +3,8 @@ import type en from '../comics';
 
 const zh: typeof en = {
   refresh: '从 Comics 文件夹重新载入脚本列表',
+  writerPrompt: '显示一段给 ChatGPT、Claude 等 AI 的提示词，让它把故事写成本页能顺利转换的脚本',
+  copyWriterPrompt: '把提示词复制到剪贴板',
   upload: '上传 .comic、.txt 或 .md 脚本（也可以拖到这个列表上）。编剧格式的脚本（PAGE 1 / PANEL 1 / VISUAL: ...）会转换为 .comic。不会覆盖已有脚本。',
   newScript: '新建一个空白脚本',
   newName: '新脚本的文件名：字母、数字、- 和 _，不带扩展名',

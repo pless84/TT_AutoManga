@@ -13,6 +13,7 @@ import { useComicsDrafts, openedDraft, isDirty, draftText } from './scriptDrafts
 import { LiveText, RunClock, RunLog, ScriptEditor } from './ComicsParts';
 import { usePoll } from '../../hooks/usePoll';
 import { api } from '../../api/client';
+import { WriterPromptDialog, hasWriterPrompt } from '../writerPrompt/WriterPrompt';
 import { comicFiles, postUpload, uploaded, uploadSummary, type UploadResult } from './comicsUpload';
 import { fill, useTranslation } from '../../hooks/useTranslation';
 import { useComicsTips } from '../../i18n/tips/comics';
@@ -217,6 +218,7 @@ export function ComicsTab() {
   const [uploadNotice, setUploadNotice] = useState<{ text: string; warn: boolean } | null>(null);
   const [dropping, setDropping] = useState(false);
   const uploadInput = useRef<HTMLInputElement>(null);
+  const [showWriterPrompt, setShowWriterPrompt] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [planText, setPlanText] = useState<string | null>(null);   // the editor text the plan was made from
   const [planTick, setPlanTick] = useState(0);   // bump to re-plan the same text (after a run, a pin)
@@ -716,6 +718,10 @@ export function ComicsTab() {
           <span className="text-sm text-muted" title={comicsDir}>{scripts.length} scripts</span>
           <div className="flex gap-xs">
             <button className="btn btn-ghost btn-icon" onClick={loadScripts} data-tip={tip.refresh} aria-label={tip.refresh}><FiRefreshCw size={14} /></button>
+            {hasWriterPrompt && (
+              <button className="btn btn-ghost btn-icon" onClick={() => setShowWriterPrompt(true)} data-tip={tip.writerPrompt}
+                aria-label={t.writerPrompt.title}><FiFileText size={14} /></button>
+            )}
             <button className="btn btn-ghost btn-icon" onClick={() => uploadInput.current?.click()} data-tip={tip.upload} aria-label={c.uploadOpen}><FiUpload size={14} /></button>
             <button className="btn btn-secondary btn-icon" onClick={() => setNewName('')} data-tip={tip.newScript} aria-label={tip.newScript}><FiPlus size={14} /></button>
             <input ref={uploadInput} type="file" accept=".comic,.txt,.md" multiple hidden
@@ -746,6 +752,9 @@ export function ComicsTab() {
             </span>
           </button>
         ))}
+        {showWriterPrompt && (
+          <WriterPromptDialog hint={c.writerPromptHint} copyTip={tip.copyWriterPrompt} onClose={() => setShowWriterPrompt(false)} />
+        )}
       </aside>
 
       <section className="comics-main" data-tour="comics-main">
