@@ -150,6 +150,15 @@ class StorageManager:
         return sorted(projects, key=lambda x: x.get("updatedAt", ""), reverse=True)
 
     @staticmethod
+    def _normalize_panels(project: Dict[str, Any]) -> None:
+        """Every panel carries a ``prompt`` object: the UI reads
+        ``panel.prompt.turbo`` without a guard, and agent-written panels may
+        omit it."""
+        for panel in project.get("panels") or []:
+            if isinstance(panel, dict) and not isinstance(panel.get("prompt"), dict):
+                panel["prompt"] = {}
+
+    @staticmethod
     def _normalize_image_refs(project: Dict[str, Any]) -> None:
         """Rewrite embedded data-URL images as asset files, referenced by URL."""
         from .asset_store import asset_store
@@ -194,6 +203,7 @@ class StorageManager:
             project_data["updatedAt"] = datetime.now(timezone.utc).isoformat()
             project_data["version"] = current + 1
 
+            StorageManager._normalize_panels(project_data)
             StorageManager._normalize_image_refs(project_data)
 
             meta_file = proj_dir / "project.json"
@@ -240,7 +250,10 @@ class StorageManager:
         with StorageManager.lock(project_id):
             if meta_file.exists():
                 with open(meta_file, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    project = json.load(f)
+                if isinstance(project, dict):
+                    StorageManager._normalize_panels(project)
+                return project
         return None
 
     @staticmethod
