@@ -153,6 +153,12 @@ def _norm_endpoint(url: str) -> str:
     return (url or "").strip().rstrip("/").lower()
 
 
+def _chat_url(endpoint: str) -> str:
+    """``<endpoint>/chat/completions``; an endpoint saved as ".../v1/" must
+    not become ".../v1//chat/completions"."""
+    return f"{(endpoint or '').strip().rstrip('/')}/chat/completions"
+
+
 class OpenAIClient:
     """An OpenAI-compatible chat client configured from settings.api.
 
@@ -229,11 +235,10 @@ class OpenAIClient:
         """One tiny chat request (Settings → API "Test"): ``{ok, model, reply,
         durationMs}`` or ``{ok: False, error, hint, status}``. Never raises."""
         import time
-        base = (self.endpoint or "").strip().rstrip("/")
-        if not base:
+        if not (self.endpoint or "").strip().rstrip("/"):
             return {"ok": False, "status": None, "error": "No API endpoint set.",
                     "hint": "Enter the endpoint, e.g. https://api.openai.com/v1 or http://127.0.0.1:1234/v1 for LM Studio."}
-        url = f"{base}/chat/completions"
+        url = _chat_url(self.endpoint)
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -305,7 +310,7 @@ class OpenAIClient:
         if response_format:
             payload["response_format"] = response_format
         
-        url = f"{self.endpoint}/chat/completions"
+        url = _chat_url(self.endpoint)
         logger.info(
             "openai.chat_completion url=%s model=%s msgs=%d max_tokens=%d",
             url,

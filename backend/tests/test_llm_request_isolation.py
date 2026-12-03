@@ -78,3 +78,23 @@ def test_for_request_leaves_the_shared_client_alone(transport):
     assert (shared.endpoint, shared.api_key, shared.model) == (STORED, "sk-STORED", "stored-model")
     # the masked echo of the stored key is not a key; the stored one stays
     assert shared.for_request(None, "****ORED").api_key == "sk-STORED"
+
+
+@pytest.mark.parametrize("endpoint", ["https://stored.example/v1/", "https://stored.example/v1//", " https://stored.example/v1 "])
+def test_trailing_slash_in_the_endpoint_is_not_doubled(monkeypatch, endpoint):
+    """An endpoint saved as ".../v1/" must not become ".../v1//chat/completions"."""
+    monkeypatch.setattr(config.settings.api, "endpoint", endpoint)
+    urls = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        urls.append(str(request.url))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(openai_client.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler),
+                                          **{k: v for k, v in kw.items() if k != "http2"}))
+    llm = openai_client.OpenAIClient.for_request()
+    asyncio.run(llm.chat_completion([{"role": "user", "content": "hi"}]))
+    asyncio.run(llm.ping())
+    assert urls == ["https://stored.example/v1/chat/completions"] * 2
