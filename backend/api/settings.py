@@ -8,6 +8,24 @@ from ..core.config import is_masked_api_key
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
+
+class LLMTestRequest(BaseModel):
+    """The Settings form's (maybe unsaved) values; empty = the stored ones."""
+    endpoint: Optional[str] = None
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+
+
+@router.post("/test-llm")
+async def test_llm(req: LLMTestRequest):
+    """Settings → API "Test": one tiny chat request to the endpoint.
+    ``{ok, model, reply, durationMs}`` or ``{ok: false, status, error, hint}``
+    (HTTP 200 either way). The stored key only goes to the stored endpoint."""
+    from ..core.openai_client import OpenAIClient
+    llm = OpenAIClient.for_request((req.endpoint or "").strip() or None, req.api_key,
+                                   model=(req.model or "").strip() or None)
+    return await llm.ping()
+
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 # user@host for ssh: no leading "-" (it would be read as an ssh option)
 _HOST_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}@[A-Za-z0-9][A-Za-z0-9.-]{0,252}")

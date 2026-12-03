@@ -749,6 +749,7 @@ export const zh: TranslationKeys = {
     testConnection: '测试连接',
     connected: '已连接',
     failed: '失败',
+    llmTestOk: '{model} 在 {seconds} 秒内回答："{reply}"',
     defaults: '默认设置',
     defaultsDesc: '配置新项目的默认值',
     language: '语言',

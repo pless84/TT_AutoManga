@@ -389,6 +389,11 @@ body {
   color: var(--error);
 }
 
+/* Settings → API "Test" result */
+.llm-test-result { display: block; margin-top: var(--space-xs); overflow-wrap: anywhere; }
+.llm-test-result.ok { color: var(--success); }
+.llm-test-result.error { color: var(--error); }
+
 .modal-overlay {
   position: fixed;
   inset: 0;

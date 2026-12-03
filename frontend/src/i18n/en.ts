@@ -748,6 +748,7 @@ export const en = {
     testConnection: 'Test Connection',
     connected: 'Connected',
     failed: 'Failed',
+    llmTestOk: '{model} answered in {seconds} s: "{reply}"',
     defaults: 'Default Settings',
     defaultsDesc: 'Configure default values for new projects',
     language: 'Language',

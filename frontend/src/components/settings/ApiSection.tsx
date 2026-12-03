@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { FiEye, FiEyeOff } from 'react-icons/fi';
-import { useTranslation } from '../../hooks/useTranslation';
+import { FiCheck, FiEye, FiEyeOff, FiX } from 'react-icons/fi';
+import { api } from '../../api/client';
+import { fill, useTranslation } from '../../hooks/useTranslation';
 import { useSettingsTips } from '../../i18n/tips/settings';
 import type { SettingsSectionProps } from './useSettingsData';
 
@@ -9,6 +10,28 @@ export function ApiSection({ localSettings, setLocalSettings }: SettingsSectionP
   const { t } = useTranslation();
   const tip = useSettingsTips();
   const [showApiKey, setShowApiKey] = useState(false);
+  type TestResult = { ok: true; model: string; reply: string; durationMs: number }
+    | { ok: false; error: string; hint?: string };
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<TestResult | null>(null);
+
+  // the form's values, saved or not (a masked key means the stored one)
+  const testLLM = async () => {
+    setTesting(true);
+    setResult(null);
+    try {
+      const { endpoint, api_key, model } = localSettings.api;
+      setResult(await api.post<TestResult>('/api/settings/test-llm', { json: { endpoint, api_key, model } }));
+    } catch (e) {
+      setResult({ ok: false, error: (e as Error).message });
+    } finally {
+      setTesting(false);
+    }
+  };
+  const setApi = (patch: Partial<typeof localSettings.api>) => {
+    setResult(null);
+    setLocalSettings({ ...localSettings, api: { ...localSettings.api, ...patch } });
+  };
 
   return (
     <div className="settings-section card" data-tour="settings-api">
@@ -19,16 +42,29 @@ export function ApiSection({ localSettings, setLocalSettings }: SettingsSectionP
 
       <div className="form-group">
         <label>API Endpoint</label>
-        <input data-tip={tip.endpoint}
-          className="input"
-          type="text"
-          value={localSettings.api.endpoint}
-          onChange={(e) => setLocalSettings({
-            ...localSettings,
-            api: { ...localSettings.api, endpoint: e.target.value }
-          })}
-          placeholder="https://api.openai.com/v1"
-        />
+        <div className="flex gap-sm">
+          <input data-tip={tip.endpoint}
+            className="input"
+            type="text"
+            value={localSettings.api.endpoint}
+            onChange={(e) => setApi({ endpoint: e.target.value })}
+            placeholder="https://api.openai.com/v1"
+          />
+          <button data-tip={tip.llmTest} className="btn btn-secondary" onClick={testLLM} disabled={testing}
+            style={{ flexShrink: 0 }}>
+            {testing ? <span className="loading-spinner" />
+              : result?.ok ? <><FiCheck size={14} /> {t.settings.connected}</>
+              : result ? <><FiX size={14} /> {t.settings.failed}</>
+              : t.settings.testConnection}
+          </button>
+        </div>
+        {result && (
+          <span className={`text-xs llm-test-result ${result.ok ? 'ok' : 'error'}`} role="status">
+            {result.ok
+              ? fill(t.settings.llmTestOk, { model: result.model || '?', seconds: (result.durationMs / 1000).toFixed(1), reply: result.reply })
+              : <>{result.error}{result.hint && <><br />{result.hint}</>}</>}
+          </span>
+        )}
       </div>
 
       <div className="form-group">
@@ -38,10 +74,7 @@ export function ApiSection({ localSettings, setLocalSettings }: SettingsSectionP
             className="input"
             type={showApiKey ? 'text' : 'password'}
             value={localSettings.api.api_key}
-            onChange={(e) => setLocalSettings({
-              ...localSettings,
-              api: { ...localSettings.api, api_key: e.target.value }
-            })}
+            onChange={(e) => setApi({ api_key: e.target.value })}
             placeholder="sk-..."
           />
           <button data-tip={tip.showKey} aria-label={tip.showKey} 
@@ -60,10 +93,7 @@ export function ApiSection({ localSettings, setLocalSettings }: SettingsSectionP
             className="input"
             type="text"
             value={localSettings.api.model}
-            onChange={(e) => setLocalSettings({
-              ...localSettings,
-              api: { ...localSettings.api, model: e.target.value }
-            })}
+            onChange={(e) => setApi({ model: e.target.value })}
             placeholder={t.settings.modelPlaceholder}
           />
           <span className="text-xs text-muted">{t.settings.modelHint}</span>
