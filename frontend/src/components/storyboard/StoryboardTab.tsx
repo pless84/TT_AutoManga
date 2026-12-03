@@ -23,6 +23,7 @@ import { fill, useTranslation } from '../../hooks/useTranslation';
 import { useStoryboardTips } from '../../i18n/tips/storyboard';
 import type { Panel } from '../../types';
 import { useStoryImport } from './useStoryImport';
+import { hasWriterPrompt, WriterPromptDialog } from '../writerPrompt/WriterPrompt';
 import { api } from '../../api/client';
 import { PanelPreviewPane } from './PanelPreviewPane';
 import { defaultPreviewPanel } from './panelPreview';
@@ -165,6 +166,7 @@ export function StoryboardTab() {
   const [detailLevel, setDetailLevel] = useState(settings.defaults.detailLevel);
   const [isGenerating, setIsGenerating] = useState(false);
   const storyImport = useStoryImport(novelText, setNovelText);
+  const [showWriterPrompt, setShowWriterPrompt] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -276,6 +278,16 @@ export function StoryboardTab() {
             </div>
           </div>
           <div className="flex items-center gap-sm">
+            {hasWriterPrompt && (
+              <button
+                className="btn btn-ghost btn-icon"
+                onClick={() => setShowWriterPrompt(true)}
+                data-tip={tip.writerPrompt}
+                aria-label={t.writerPrompt.title}
+              >
+                <FiFileText size={16} />
+              </button>
+            )}
             {storyImport.fileInput}
             <button
               className="btn btn-secondary"
@@ -299,6 +311,11 @@ export function StoryboardTab() {
           </div>
         </div>
       </div>
+
+      {showWriterPrompt && (
+        <WriterPromptDialog hint={t.storyboard.writerPromptHint} copyTip={tip.copyWriterPrompt}
+          onClose={() => setShowWriterPrompt(false)} />
+      )}
 
       <div className={`storyboard-workspace mt-lg${selectedPanel ? ' has-preview' : ''}`}>
       {selectedPanel && (

@@ -263,6 +263,7 @@ export const zh: TranslationKeys = {
     abstract: '简略',
     detailed: '详细',
     importFile: '导入',
+    writerPromptHint: '把这段提示词贴给写故事的 AI，填好 [方括号] 里的内容。再把它写出的脚本粘贴到文本框里（或导入文件），然后生成分镜。',
     importReplaceConfirm: '用导入的文件替换当前文本？',
     importInvalid: '只能导入 .md 和 .txt 文件。',
     importTooLarge: '文件过大（最大 5 MB）。',

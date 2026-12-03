@@ -262,6 +262,7 @@ export const en = {
     abstract: 'Abstract',
     detailed: 'Detailed',
     importFile: 'Import',
+    writerPromptHint: 'Paste this into the AI that writes your story and fill in the [brackets]. Then paste its script in the box (or import the file) and generate the storyboard.',
     importReplaceConfirm: 'Replace the current text with the imported file?',
     importInvalid: 'Only .md and .txt files can be imported.',
     importTooLarge: 'File is too large (max 5 MB).',
