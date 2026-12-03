@@ -63,6 +63,19 @@ Part One · Five chapters, from \`The_Space_Between_Us.cbz\` and \`The_Space_Bet
 Jack met Hellen. Later Jack waved at Hellen and Five friends cheered for Jack.`;
     expect(storyNames(story)).toEqual(['Jack', 'Hellen']);
   });
+  it('reads a writer\'s script: VISUAL/CAPTION/SFX are not people, T-shirt is not a name, (O.S.) speakers are', () => {
+    const story = `PAGE 1 (2 Panels)\\
+PANEL 1\\
+VISUAL: wide, Jade in a white T-shirt waits by the lift. Empty sky above her.\\
+CAPTION: The ski village, last night of the holiday.\\
+SFX: WHUMP\\
+JADE: You came.\\
+PANEL 2\\
+VISUAL: close-up, Jade smiles towards Maya off-panel, her T-shirt soaked by the snow.\\
+JADE: Next holiday, I'm coming back.\\
+MAYA (O.S.): I'll keep your favourite slope ready.`;
+    expect(storyNames(story)).toEqual(['Jade', 'Maya']);
+  });
   it('ignores a capitalised word seen only once', () => {
     expect(storyNames('Once upon a time, Mira walked home.')).toEqual([]);
   });
