@@ -25,7 +25,7 @@ async def _call(method: str, path: str, *, json: Any = None,
                 params: Any = None, raw: bool = False) -> Any:
     # trust_env=False: the backend is always local; a system proxy must
     # never intercept 127.0.0.1 (same reasoning as openai_client.py)
-    async with httpx.AsyncClient(timeout=600.0, transport=_TRANSPORT,
+    async with httpx.AsyncClient(timeout=960.0, transport=_TRANSPORT,
                                  trust_env=False) as client:
         resp = await client.request(method, f"{BASE_URL}{path}",
                                     json=json, params=params)

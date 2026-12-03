@@ -26,7 +26,7 @@ BASE = os.environ.get("AUTOMANGA_URL", "http://127.0.0.1:5180").rstrip("/")
 
 def _request(method: str, path: str, body=None):
     try:
-        r = httpx.request(method, BASE + path, json=body, timeout=300.0)
+        r = httpx.request(method, BASE + path, json=body, timeout=960.0)
     except httpx.HTTPError as e:
         print(f"error: cannot reach {BASE}: {e}", file=sys.stderr)
         sys.exit(2)

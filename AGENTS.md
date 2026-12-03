@@ -737,6 +737,10 @@ reproducible outside the asset index.
   For the threshold path, prompt for a plain white background.
 - `variants: 1-4` generates N seeds (`seed, seed+1, ...`) per call; `seed: -1`
   or omitted = random.
+- One SwarmUI generation call may take up to 15 minutes, time spent in
+  SwarmUI's queue included (it draws one picture at a time, so pictures wait
+  behind other clients' work); past that it fails with "no answer from
+  SwarmUI within 15 min". `agent_cli` and the MCP tools wait 16 minutes.
 - Generation is **idempotent and safe to re-run**; failed single calls return
   HTTP 502 with the SwarmUI error; batch items record their own error strings.
 - `GET /api/agent/assets/{asset_id}` returns the generation-time metadata

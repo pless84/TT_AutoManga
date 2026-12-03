@@ -13,6 +13,10 @@ MAX_ONE_SHOT_SESSIONS = 3     # sessions kept for per-request address overrides
 # open HTTP clients (connection pools) kept: the configured address plus
 # recent one-shot overrides
 MAX_HTTP_CLIENTS = MAX_ONE_SHOT_SESSIONS + 1
+# How long one GenerateText2Image call may take, queue time included: SwarmUI
+# runs one picture at a time, so behind another client's Z-Image picture
+# (~2 min each on this Mac) a 2-minute picture easily waited past 5 minutes.
+GENERATE_TIMEOUT = 900.0
 
 
 def _normalize_address(address: str) -> str:
@@ -390,7 +394,7 @@ class SwarmUIClient:
                     payload["session_id"] = self._sessions.get(base, "")
                     response = await client.post(
                         f"{base}/API/GenerateText2Image",
-                        json=payload, timeout=300.0,
+                        json=payload, timeout=GENERATE_TIMEOUT,
                     )
                     if response.status_code != 200:
                         return {"success": False, "error": f"HTTP {response.status_code}: {response.text}"}
@@ -435,8 +439,13 @@ class SwarmUIClient:
                         return {"success": False, "error": f"Failed to download image: {img_response.status_code}"}
                 return {"success": False, "error": "No images in response"}
 
+        except httpx.TimeoutException:
+            # str() of an httpx timeout is empty: say what happened
+            return {"success": False, "error":
+                    f"no answer from SwarmUI within {GENERATE_TIMEOUT / 60:.0f} min "
+                    "(busy with other pictures, or stuck)"}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": str(e) or type(e).__name__}
 
 
 swarm_client = SwarmUIClient()
