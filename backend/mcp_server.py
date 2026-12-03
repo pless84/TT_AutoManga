@@ -94,8 +94,9 @@ _tool(mcp_tools.patch_panel, name="patch_panel",
       desc="Update one panel (e.g. swap its bound image to another variant).")
 _tool(mcp_tools.set_project_settings, name="set_project_settings",
       desc="Set project style profile (appended to every prompt), character "
-           "prompt blocks for consistent characters, and a free-text story "
-           "bible for cross-chapter continuity.")
+           "prompt blocks for consistent characters, a free-text story "
+           "bible for cross-chapter continuity, and the project's steps/cfgScale "
+           "(e.g. 9/1 for a turbo model; 0 = use the global settings).")
 
 # ---- generation ----
 _tool(mcp_tools.get_generation_settings, name="get_generation_settings",
@@ -134,6 +135,10 @@ _tool(mcp_tools.build_page, name="build_page",
            "slots in reading order (default rtl manga) and auto-creates "
            "dialogue bubbles with speaker/tail heuristics.")
 _tool(mcp_tools.delete_page, name="delete_page", desc="Delete one page.")
+_tool(mcp_tools.reletter_page, name="reletter_page",
+      desc="Re-letter one page from its panels' current dialogue (after "
+           "editing dialogue): frames, pictures and SFX stay, the auto "
+           "balloons are replaced; hand-added balloons are kept.")
 _tool(mcp_tools.reorder_pages, name="reorder_pages",
       desc="Set a new full page order (must list every page id exactly once).")
 _tool(mcp_tools.build_cover, name="build_cover",

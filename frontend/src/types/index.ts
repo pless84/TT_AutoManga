@@ -56,6 +56,9 @@ export interface ProjectSettings {
   contentRating?: ContentRating;
   // the SwarmUI model this project is drawn with; unset = Settings' model
   model?: string;
+  // its sampling steps / CFG scale (e.g. a turbo model's 9 / 1); unset = Settings'
+  steps?: number;
+  cfgScale?: number;
 }
 
 export interface PromptPreset {
@@ -237,6 +240,8 @@ export interface ComposerPage {
   height: number;
   elements: ComposerElement[];
   order: number;
+  /** Reading order the page was built with (set by page assembly). */
+  reading?: 'rtl' | 'ltr';
 }
 
 export type ComposerElement = ImageSlotElement | ImageElement | PageImageElement | TextElement | BubbleElement;
@@ -338,6 +343,9 @@ export interface BubbleElement extends ComposerElementBase {
   bubbleType: BubbleType;
   text: string;
   speaker?: string;   // set by assembly when dialogue is "Name：台词"
+  /** Lettered by page assembly from a panel's dialogue: "Rebuild this page"
+   *  (POST …/pages/{id}/reletter) replaces it. Kept when edited by hand. */
+  auto?: boolean;
   direction: TextDirection;
   fontSize: number;
   backgroundColor: string;

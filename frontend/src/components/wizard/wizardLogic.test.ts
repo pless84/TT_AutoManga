@@ -62,6 +62,11 @@ describe('promptForPanel', () => {
     expect(guessPromptFormat('qwen_image_2.1_int8')).toBe('prose');
     expect(guessPromptFormat('waiIllustriousSDXL_v140')).toBe('danbooru');
   });
+  it('reads Z-Image models as prose', () => {
+    expect(guessPromptFormat('ZImage/z_image_turbo_bf16.safetensors')).toBe('prose');
+    expect(guessPromptFormat('SwarmUI_Z-Image-Turbo-FP8Mix')).toBe('prose');
+    expect(guessPromptFormat('z image base')).toBe('prose');
+  });
 });
 
 describe('panel list helpers', () => {
@@ -139,5 +144,26 @@ describe('style presets and models', () => {
     const p = STYLE_PRESETS.find(x => x.id === 'cinematic')!;
     expect(p.model).toMatch(/waiIllustrious/);
     expect(guessPromptFormat(p.model!)).toBe('danbooru');
+    expect(p.steps).toBeUndefined();
+  });
+  it('the painted preset brings Z-Image Turbo with its own steps and CFG, in prose', async () => {
+    const { STYLE_PRESETS, guessPromptFormat } = await import('./wizardLogic');
+    const p = STYLE_PRESETS.find(x => x.id === 'painted')!;
+    expect(p.model).toBe('ZImage/z_image_turbo_bf16.safetensors');
+    expect(p.steps).toBe(9);
+    expect(p.cfgScale).toBe(1);
+    expect(guessPromptFormat(p.model!)).toBe('prose');
+    expect(p.prompt).toMatch(/^Semi-realistic painted graphic novel/);
+    // only presets that bring a model bring steps/CFG
+    expect(STYLE_PRESETS.filter(x => x.steps || x.cfgScale).every(x => x.model)).toBe(true);
+  });
+  it('every preset has a label in every locale', async () => {
+    const { STYLE_PRESETS } = await import('./wizardLogic');
+    const { en } = await import('../../i18n/en');
+    const { zh } = await import('../../i18n/zh');
+    for (const p of STYLE_PRESETS) {
+      expect(en.wizard.look.presets).toHaveProperty(p.id);
+      expect(zh.wizard.look.presets).toHaveProperty(p.id);
+    }
   });
 });

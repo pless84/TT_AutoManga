@@ -88,12 +88,14 @@ async def set_project_settings(
         project_id: str, style: Optional[str] = None,
         characters: Optional[List[Dict[str, str]]] = None,
         locations: Optional[List[Dict[str, str]]] = None,
-        bible: Optional[str] = None) -> Dict[str, Any]:
+        bible: Optional[str] = None, steps: Optional[int] = None,
+        cfgScale: Optional[float] = None) -> Dict[str, Any]:
     """Style profile (appended to every prompt), character prompt blocks
     ([{name, prompt_block}], injected when a panel lists that character), a
     location library (injected when a panel names that location via its
-    `location` field), and a free-text story bible for cross-chapter
-    continuity."""
+    `location` field), a free-text story bible for cross-chapter
+    continuity, and the project's sampling steps (1-150) and CFG scale
+    (0-30) for generations that name none (0 = unset: global settings)."""
     body: Dict[str, Any] = {}
     if style is not None:
         body["style"] = style
@@ -103,6 +105,10 @@ async def set_project_settings(
         body["locations"] = locations
     if bible is not None:
         body["bible"] = bible
+    if steps is not None:
+        body["steps"] = steps
+    if cfgScale is not None:
+        body["cfgScale"] = cfgScale
     return await _call("PUT", f"/api/agent/projects/{project_id}/settings",
                        json=body)
 
@@ -248,6 +254,14 @@ async def build_page(project_id: str,
 
 async def delete_page(project_id: str, page_id: str) -> Dict[str, Any]:
     return await _call("DELETE", f"/api/agent/projects/{project_id}/pages/{page_id}")
+
+
+async def reletter_page(project_id: str, page_id: str,
+                        avoid_faces: bool = True, aim_tails: bool = True) -> Dict[str, Any]:
+    """Letter a page again from its panels' current dialogue: frames,
+    pictures, SFX text and page-images stay; the auto balloons are replaced."""
+    return await _call("POST", f"/api/agent/projects/{project_id}/pages/{page_id}/reletter",
+                       json={"bubbles": {"avoidFaces": avoid_faces, "aimTails": aim_tails}})
 
 
 async def reorder_pages(project_id: str, page_ids: List[str]) -> Dict[str, Any]:

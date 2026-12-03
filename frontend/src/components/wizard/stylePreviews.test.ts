@@ -16,6 +16,12 @@ describe('previewKey', () => {
     expect(previewKey('m1', 'danbooru', 'noir')).not.toBe(previewKey('m2', 'danbooru', 'noir'));
     expect(previewKey('m1', 'danbooru', 'noir')).not.toBe(previewKey('m1', 'prose', 'noir'));
   });
+  it('adds a style\'s own steps/CFG, and only then (cached keys stay)', () => {
+    expect(previewKey('m1', 'prose', 'noir', {})).toBe(previewKey('m1', 'prose', 'noir'));
+    expect(previewKey('m1', 'prose', 'noir', { steps: 9, cfgScale: 1 })).not.toBe(previewKey('m1', 'prose', 'noir'));
+    expect(previewKey('m1', 'prose', 'noir', { steps: 9, cfgScale: 1 }))
+      .not.toBe(previewKey('m1', 'prose', 'noir', { steps: 28, cfgScale: 7 }));
+  });
 });
 
 describe('draw', () => {
@@ -47,6 +53,23 @@ describe('draw', () => {
     expect(s.images).toEqual({ k1: '/api/assets/file/a1' });
     expect(s.errors).toEqual({ k2: 'SwarmUI: out of memory' });
     expect(s.pending).toEqual({});
+  });
+
+  it('sends a job\'s own format, steps and CFG', async () => {
+    const calls: { url: string; body?: unknown }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify({ detail: 'stop here' }), { status: 400 });
+    }));
+    await useStylePreviews.getState().draw([
+      { key: 'k1', prompt: 'p1', model: 'ZImage/z', format: 'prose', steps: 9, cfgScale: 1 },
+      { key: 'k2', prompt: 'p2' },
+    ], { format: 'danbooru' });
+    const jobs = (calls[0].body as { jobs: Record<string, unknown>[] }).jobs;
+    expect(jobs[0]).toMatchObject({ model: 'ZImage/z', prompt_format: 'prose', steps: 9, cfg_scale: 1 });
+    expect(jobs[1]).toMatchObject({ prompt_format: 'danbooru' });
+    expect(jobs[1]).not.toHaveProperty('steps');
+    expect(jobs[1]).not.toHaveProperty('cfg_scale');
   });
 
   it('marks every job failed when the batch is refused', async () => {

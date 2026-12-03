@@ -245,6 +245,14 @@ async def generate(payload: Dict[str, Any], *, prompt_blocks: bool = True,
     # when the request names none; else the global one
     if not payload.get("model") and project:
         model = ((project.get("settings") or {}).get("model") or "").strip() or model
+    # likewise its steps/CFG (a turbo model wants few steps at CFG 1, where the
+    # global defaults would burn the picture); an explicit request value wins
+    if project:
+        pcfg = project.get("settings") or {}
+        if not payload.get("steps") and pcfg.get("steps"):
+            steps = pcfg["steps"]
+        if not payload.get("cfg_scale") and pcfg.get("cfgScale"):
+            cfg_scale = pcfg["cfgScale"]
 
     # automatic injection: project style suffix + character blocks + LoRAs
     # (+ a solo panel's character sheet as an IP-Adapter reference)
@@ -345,6 +353,7 @@ async def generate(payload: Dict[str, Any], *, prompt_blocks: bool = True,
                       "alpha_method": None, "ipadapter": ipadapter_meta, "content_rating": rated["rating"]},
             asset_meta={"prompt": prompt, "seed": v_seed,
                         "remove_background": remove_background, "model": model,
+                        "steps": steps, "cfg_scale": cfg_scale,
                         "prompt_format": payload.get("prompt_format"),
                         "negative_prompt": negative, "content_rating": rated["rating"],
                         "injected": injected},

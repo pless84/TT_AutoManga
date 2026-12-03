@@ -6,8 +6,8 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ...assembly import build_page
-from ...faces import MAX_SPECS, detect_first, known_faces
+from ...assembly import build_page, reletter_page
+from ...faces import MAX_SPECS, detect_first, known_faces, warm_reletter
 from ...speakers import known_faces_by_name
 from ...storage.manager import storage
 from ..project_lock import locked_project
@@ -92,6 +92,28 @@ def replace_pages(project_id: str, req: ReplacePagesRequest):
 def get_page(project_id: str, page_id: str):
     project = load_or_404(project_id)
     return {"page": find_page(project, page_id)}
+
+
+class ReletterRequest(BaseModel):
+    bubbles: dict = {}              # {avoidFaces, aimTails}, both default on
+
+
+@router.post("/projects/{project_id}/pages/{page_id}/reletter")
+@detect_first(warm=warm_reletter)
+@locked_project
+def reletter_page_endpoint(project_id: str, page_id: str, req: Optional[ReletterRequest] = None):
+    """Letter a page again from its panels' current dialogue: frames,
+    pictures, text/SFX and page-images stay; the auto balloons are replaced
+    (assembly.reletter_page)."""
+    project = load_or_404(project_id)
+    page = find_page(project, page_id)
+    try:
+        page, warnings = reletter_page(page, project, known_faces, known_faces_by_name,
+                                       (req.bubbles if req else None) or {})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    storage.save_project(project)
+    return {"page": page, "warnings": warnings}
 
 
 @router.delete("/projects/{project_id}/pages/{page_id}")

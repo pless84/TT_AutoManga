@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import { FiPlus, FiTrash2, FiMove, FiEdit2, FiCheck, FiX, FiFileText, FiUpload } from 'react-icons/fi';
 import { 
   DndContext, 
@@ -18,19 +19,27 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useProjectStore } from '../../store/projectStore';
-import { useTranslation } from '../../hooks/useTranslation';
+import { fill, useTranslation } from '../../hooks/useTranslation';
 import { useStoryboardTips } from '../../i18n/tips/storyboard';
 import type { Panel } from '../../types';
 import { useStoryImport } from './useStoryImport';
 import { api } from '../../api/client';
+import { PanelPreviewPane } from './PanelPreviewPane';
+import { defaultPreviewPanel } from './panelPreview';
 
-function SortablePanel({ panel, index, onUpdate, onDelete }: { 
+// clicks on these inside a card do their own thing, not select the card
+const CARD_CONTROLS = 'button, a, input, textarea, select, label, [contenteditable], .drag-handle';
+
+function SortablePanel({ panel, index, selected, onSelect, onUpdate, onDelete }: {
   panel: Panel; 
   index: number;
+  selected: boolean;
+  onSelect: (id: string) => void;
   onUpdate: (id: string, updates: Partial<Panel>) => void;
   onDelete: (id: string) => void;
 }) {
   const tip = useStoryboardTips();
+  const { t } = useTranslation();
   const [isEditing, setIsEditing] = useState(false);
   const [editScene, setEditScene] = useState(panel.scene);
   const [editDialogue, setEditDialogue] = useState(panel.dialogue);
@@ -55,14 +64,36 @@ function SortablePanel({ panel, index, onUpdate, onDelete }: {
     setIsEditing(false);
   };
 
+  const handleClick = (e: MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest(CARD_CONTROLS)) return;
+    onSelect(panel.id);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // only the card itself: Enter in a textarea or on a button keeps its meaning
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    onSelect(panel.id);
+  };
+
   return (
-    <div ref={setNodeRef} style={style} className="card panel-card">
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`card panel-card${selected ? ' selected' : ''}`}
+      role="option"
+      aria-selected={selected}
+      aria-label={fill(t.storyboard.selectPanel, { n: index + 1 })}
+      tabIndex={0}
+      onClick={handleClick}
+      onKeyDown={handleKeyDown}
+    >
       <div className="panel-header">
         <div className="panel-number">
           <span {...attributes} {...listeners} className="drag-handle" data-tip={tip.drag}>
             <FiMove size={14} />
           </span>
-          <span className="badge">Panel {index + 1}</span>
+          <span className="badge" data-tip={tip.select}>Panel {index + 1}</span>
         </div>
         <button className="btn btn-ghost" onClick={() => onDelete(panel.id)} data-tip={tip.remove} aria-label={tip.remove}>
           <FiTrash2 size={16} />
@@ -124,6 +155,10 @@ function SortablePanel({ panel, index, onUpdate, onDelete }: {
 
 export function StoryboardTab() {
   const { panels, setPanels, updatePanel, removePanel, settings } = useProjectStore();
+  const projectId = useProjectStore(s => s.currentProject?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedPanel = panels.find(p => p.id === selectedId) ?? defaultPreviewPanel(panels);
+  const selectedIndex = selectedPanel ? panels.indexOf(selectedPanel) : -1;
   const { t } = useTranslation();
   const tip = useStoryboardTips();
   const [novelText, setNovelText] = useState('');
@@ -265,7 +300,11 @@ export function StoryboardTab() {
         </div>
       </div>
 
-      <div className="panels-section mt-lg" data-tour="storyboard-panels">
+      <div className={`storyboard-workspace mt-lg${selectedPanel ? ' has-preview' : ''}`}>
+      {selectedPanel && (
+        <PanelPreviewPane panel={selectedPanel} panelIndex={selectedIndex} projectId={projectId} />
+      )}
+      <div className="panels-section" data-tour="storyboard-panels">
         <div className="flex items-center justify-between mb-md">
           <h3>Storyboard Panels ({panels.length})</h3>
           <button className="btn btn-secondary" onClick={handleAddPanel} data-tip={tip.addPanel}>
@@ -286,12 +325,14 @@ export function StoryboardTab() {
             onDragEnd={handleDragEnd}
           >
             <SortableContext items={panels.map(p => p.id)} strategy={verticalListSortingStrategy}>
-              <div className="panels-grid">
+              <div className="panels-grid" role="listbox" aria-label={t.storyboard.panels}>
                 {panels.map((panel, index) => (
                   <SortablePanel
                     key={panel.id}
                     panel={panel}
                     index={index}
+                    selected={panel.id === selectedPanel?.id}
+                    onSelect={setSelectedId}
                     onUpdate={handleUpdatePanel}
                     onDelete={removePanel}
                   />
@@ -300,6 +341,7 @@ export function StoryboardTab() {
             </SortableContext>
           </DndContext>
         )}
+      </div>
       </div>
 
       <style>{`
@@ -371,6 +413,179 @@ export function StoryboardTab() {
           display: flex;
           flex-direction: column;
           gap: var(--space-md);
+        }
+        .panel-card {
+          cursor: pointer;
+          border-width: 1px;
+        }
+        .panel-card:focus-visible {
+          outline: 2px solid var(--accent-primary);
+          outline-offset: 2px;
+        }
+        .panel-card.selected {
+          border-color: var(--accent-primary);
+          box-shadow: 0 0 0 1px var(--accent-primary), var(--shadow-elevated);
+        }
+        .panel-card textarea {
+          cursor: text;
+        }
+        .storyboard-workspace {
+          display: flex;
+          flex-direction: column;
+          gap: var(--space-md);
+        }
+        .sb-preview {
+          padding: var(--space-md);
+        }
+        .sb-preview:hover {
+          box-shadow: none;
+        }
+        .sb-preview-header {
+          display: flex;
+          align-items: center;
+          gap: var(--space-sm);
+        }
+        .sb-preview-header h4 {
+          margin: 0;
+          flex: 1;
+          font-size: 14px;
+        }
+        .sb-preview-toggle {
+          padding: var(--space-xs);
+        }
+        .sb-preview-body {
+          display: flex;
+          flex-direction: column;
+          gap: var(--space-sm);
+          margin-top: var(--space-md);
+        }
+        .sb-preview.collapsed .sb-preview-body {
+          display: none;
+        }
+        .sb-preview-meta {
+          display: flex;
+          align-items: baseline;
+          justify-content: space-between;
+          gap: var(--space-sm);
+          color: var(--text-primary);
+        }
+        .sb-preview-pagename {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .sb-preview-page {
+          position: relative;
+          width: 100%;
+          max-width: 420px;
+          margin: 0 auto;
+          background: var(--bg-tertiary);
+          border: 1px solid var(--border-default);
+          border-radius: var(--radius-sm);
+          overflow: hidden;
+        }
+        .sb-preview-page img {
+          display: block;
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+        }
+        .sb-preview-frame {
+          position: absolute;
+          box-sizing: border-box;
+          border: 3px solid var(--info);
+          box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8), 0 0 0 9999px rgba(0, 0, 0, 0.18);
+          pointer-events: none;
+        }
+        .sb-preview-art {
+          display: block;
+          width: 100%;
+          max-width: 420px;
+          max-height: 60vh;
+          margin: 0 auto;
+          object-fit: contain;
+          border-radius: var(--radius-sm);
+          background: var(--bg-tertiary);
+        }
+        .sb-preview-actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: var(--space-sm);
+        }
+        .sb-spin {
+          animation: spin 1s linear infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .sb-spin { animation: none; }
+        }
+        .sb-preview-rebuild-error {
+          margin: 0;
+          font-size: 12px;
+          color: var(--error);
+        }
+        .sb-preview-warnings {
+          margin: 0;
+          padding-left: 1.2em;
+          font-size: 12px;
+          color: var(--text-muted);
+        }
+        .sb-preview-note {
+          margin: 0;
+          font-size: 12px;
+          color: var(--text-muted);
+        }
+        .sb-preview-status {
+          margin: 0;
+          text-align: center;
+        }
+        .sb-preview-empty {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: var(--space-sm);
+          padding: var(--space-lg) var(--space-md);
+          text-align: center;
+          color: var(--text-muted);
+        }
+        .sb-preview-empty strong {
+          color: var(--text-secondary);
+        }
+        .sb-preview-empty p {
+          margin: 0;
+          font-size: 13px;
+        }
+        .sb-preview-error {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: var(--space-sm);
+          color: var(--error);
+        }
+        @media (min-width: 1200px) {
+          .storyboard-workspace.has-preview {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+            align-items: start;
+            gap: var(--space-lg);
+          }
+          .storyboard-workspace.has-preview .sb-preview {
+            grid-column: 2;
+            grid-row: 1;
+            position: sticky;
+            top: var(--space-md);
+            max-height: calc(100vh - 2 * var(--space-md));
+            overflow-y: auto;
+          }
+          .storyboard-workspace.has-preview .panels-section {
+            grid-column: 1;
+            grid-row: 1;
+          }
+          .sb-preview-toggle {
+            display: none;
+          }
+          .sb-preview.collapsed .sb-preview-body {
+            display: flex;
+          }
         }
       `}</style>
     </div>

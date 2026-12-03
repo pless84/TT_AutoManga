@@ -35,7 +35,9 @@ every character introduced?), once at final QC (§7).
    beats, never the reverse. If a beat can't be drawn, rewrite it.
 2. `create_project(name)` → `set_project_settings(style=…,
    characters=[{name, prompt_block}…], locations=[{name, prompt_block}…],
-   bible=…)`. Style is appended to EVERY prompt; character blocks are
+   bible=…)` (optionally `steps`/`cfgScale`: the project's sampling steps
+   and CFG, e.g. 9 / 1 for Z-Image Turbo; 0 = the global settings). Style
+   is appended to EVERY prompt; character blocks are
    injected whenever a panel lists that character; location blocks whenever
    a panel names that place (`location` field); bible carries worldview and
    recap across chapters.
@@ -125,7 +127,8 @@ of him in one panel).
 
 1. Pick the format per model: SDXL/Illustrious/NoobAI want danbooru tags
    (+ quality tags; explicit cultural anchors — `chinese dragon` not
-   `dragon`); qwen_image* want natural-language prose describing **ONE
+   `dragon`); qwen_image* and Z-Image (z_image_turbo) want natural-language
+   prose describing **ONE
    illustration** (never 分镜/漫画页/多格 — you'll get mini-panels inside
    the image; never temporal words like 然后/接着).
 2. **Name cultural objects.** Vague words spawn anachronisms: 对弈 drew
@@ -240,13 +243,15 @@ auto-number `panel_1..n`.
 ## 9. Endpoint map (HTTP names; MCP tools mirror them 1:1)
 
 - Projects/settings: `POST /api/agent/projects`,
-  `PUT /api/agent/projects/{id}/settings` (style/characters/locations/bible),
+  `PUT /api/agent/projects/{id}/settings` (style/characters/locations/bible/
+  model/steps/cfgScale/contentRating),
   `GET /api/agent/projects/{id}`, `PUT .../panels`,
   `PATCH .../panels/{pid}` (id/characters/dialogue/scene/shot/image).
 - Generation: `POST /api/agent/generate` (single; `kind:"overlay"` for
   transparent breakouts, `kind:"cover"` for cover art; per-request
-  `model/loras/prompt_format/init_image/init_creativity/mask_image/seed/
-  width/height/inject_characters` override global settings),
+  `model/steps/cfg_scale/loras/prompt_format/init_image/init_creativity/
+  mask_image/seed/width/height/inject_characters` override the project's and
+  global settings),
   `POST /api/agent/generate-batch` (returns 202 job id) → `GET /api/agent/jobs/{id}`
   until `status=="done"`; `apply_variant` / `patch_panel(image=…)` to bind a
   winner. Failed singles → HTTP 502 with the SwarmUI error; a `panel_id`
@@ -255,7 +260,9 @@ auto-number `panel_1..n`.
 - Pages: `GET /api/agent/templates` (slot counts — query, don't memorize),
   `POST .../pages` `{template:{kind:"builtin",id}|{kind:"rows",rows:[..]},
   panel_ids, reading, name, dynamic}`, `GET/DELETE .../pages/{pgid}`,
-  `PUT .../pages/order`, `POST .../pages/{pgid}/elements`,
+  `PUT .../pages/order`, `POST .../pages/{pgid}/reletter` (re-letter in
+  place from the panels' current dialogue; auto balloons replaced),
+  `POST .../pages/{pgid}/elements`,
   `PATCH/DELETE .../pages/{pgid}/elements/{elid}`,
   `GET .../pages/{pgid}/preview.png?scale=N`,
   `POST /api/agent/projects/{id}/plan-pages`, `POST .../cover`,

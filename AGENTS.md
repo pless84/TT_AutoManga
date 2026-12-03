@@ -28,7 +28,7 @@ Human ──UI────> /api/*      ──┴──> project.json (panels + 
 Start the server: `python -m backend.main 5180` (probe: `GET /api/health`).
 CLI alternative: `python -m backend.agent_cli <cmd>` (set `AUTOMANGA_URL` to
 override the base URL).
-MCP alternative: `python -m backend.mcp_server` exposes the same API as 30
+MCP alternative: `python -m backend.mcp_server` exposes the same API as 31
 typed MCP tools (any MCP client; `render_page_preview` returns image
 content). A portable workflow skill lives at `skills/manga-maker/SKILL.md`
 (agentskills.io format).
@@ -244,6 +244,12 @@ the reverse proxy (Caddy on `settings.auth.trustedProxy`, default
   found damaged (each answer has a checksum) is deleted and started anew.
 - **Auto emphasis**: an auto balloon whose starred words read as emphasis
   (`*so*`, `**so**`; not `2 * 3 * 4`) gets `markup: "stars"`.
+- **Auto marks**: balloons lettered by page assembly carry `auto: true`
+  (bubbles you add yourself don't), and built pages store their `reading`
+  (`rtl`/`ltr`). Re-lettering (`POST …/pages/{page}/reletter`, §4 5c)
+  replaces exactly the `auto` balloons; a balloon edited by hand in the
+  Composer keeps its mark, so it is replaced too. Copy a balloon's text into
+  a new bubble (or PATCH `auto: false`) to keep it through a re-letter.
 - **Wrapping** of horizontal bubble text: lines break at spaces, and spaces at
   line edges are dropped; a word breaks between characters only when it is
   wider than the line. CJK text breaks between any two characters, as before
@@ -274,7 +280,10 @@ panels: Panel[], composerPages: ComposerPage[], settings }`.
   prompt: { turbo?, tags?, negativePrompt?, seed?, removeBG? },
   image?: "<asset URL or data URL>" }`.
 - **ComposerPage**: `{ id, name, templateId, width, height, order,
-  elements: ComposerElement[] }`.
+  reading?, elements: ComposerElement[] }` (`reading`: `rtl`|`ltr`, set on
+  pages built since re-lettering exists). Pages don't record their panel
+  ids: a panel is on a page when an `image` (or `page-image`) element's
+  `src`/`originalSrc` is its picture.
 - **ComposerElement**: base `{ id, type, x, y, width, height, rotation,
   zIndex, locked, visible, corners?, frameBorderWidth? }` plus type fields
   (`src` for images, `content/fontSize/...` for text, `bubbleType/text/...`
@@ -343,8 +352,9 @@ curl -s -X PUT $BASE/api/agent/projects/$PID/panels -H 'Content-Type: applicatio
 
 # 3a. Batch-generate panel art (SwarmUI must be running; steps/sampler come from
 #     global settings — read/write them via GET/PUT /api/agent/settings, or the
-#     UI Settings tab). Returns HTTP 202 {"job_id": "...", "total": N}.
-#     Per job you may override: model, loras, prompt_format ("danbooru"|"prose"),
+#     UI Settings tab — unless the project sets its own steps/cfgScale, step 4).
+#     Returns HTTP 202 {"job_id": "...", "total": N}.
+#     Per job you may override: model, steps, cfg_scale, loras, prompt_format ("danbooru"|"prose"),
 #     init_image (+init_creativity) for img2img, seed, width/height, and
 #     inject_characters (auto style/character prompt injection, default on).
 #     variants: 1-4 generates N seeds; apply_variant: i binds variant i to the
@@ -386,6 +396,13 @@ curl -s -X PUT $BASE/api/agent/settings -H 'Content-Type: application/json' \
 #    `model` (optional; "" clears it) is the SwarmUI model this project is
 #    drawn with whenever a generation request names none (the Wizard's
 #    "Cinematic anime" style sets Stylized/waiIllustriousSDXL_v170).
+#    `steps` (1-150) and `cfgScale` (0-30) likewise replace the global
+#    currentSteps/currentCfgScale for requests that send no `steps` /
+#    `cfg_scale` of their own; `0` clears either (the global value applies
+#    again), anything outside the range is a 400. The Wizard's "Painted
+#    graphic novel" style sets model ZImage/z_image_turbo_bf16.safetensors
+#    with steps 9 and cfgScale 1 (a turbo model burns at 28 steps / CFG 7);
+#    styles without them, and "Use my default model", clear them.
 curl -s -X PUT $BASE/api/agent/projects/$PID/settings -H 'Content-Type: application/json' \
   -d '{"style":"chinese ink painting style, muted colors",
        "characters":[{"name":"Yuki","prompt_block":"1girl, white hair, blue eyes, blue kimono"}],
@@ -418,6 +435,21 @@ curl -s -X PUT $BASE/api/agent/projects/$PID/pages/order -H 'Content-Type: appli
 #     warnings}], removed, page_ids} (page_ids = the new full order):
 curl -s -X POST $BASE/api/agent/projects/$PID/pages/replace -H 'Content-Type: application/json' \
   -d '{"add":[{"template":{"kind":"builtin","id":"manga-4"},"panel_ids":["panel_1"]}],"remove":["<old page>"]}'
+#     Re-letter a page in place after editing dialogue (the Storyboard's
+#     "Rebuild this page"): frames, pictures, corners, text/SFX and
+#     page-images stay; the `auto` balloons (on a page built before those
+#     marks, every balloon centred in a frame that shows a panel) are replaced
+#     by balloons placed as the builder places them, from each panel's
+#     current dialogue. Frames are matched to panels by picture URL (origin
+#     and `?w=` ignored); a frame showing no panel keeps its balloons. Reading
+#     order: the page's `reading`, else inferred from frames sharing a row
+#     (rtl when unsure) and stored. New balloons take the direction and
+#     largest fontSize of the ones they replace (none: vertical only for
+#     CJK dialogue). Body optional: {"bubbles": {"avoidFaces", "aimTails"}}
+#     (both default true; anything else is a 400); 404 for an unknown page.
+#     Faces/speakers are looked for before the project lock, like page builds.
+#     → {page, warnings} (e.g. "panel panel_3: no dialogue"). MCP: reletter_page.
+curl -s -X POST $BASE/api/agent/projects/$PID/pages/<PAGE_ID>/reletter
 # 5d. Cover page: full-bleed art + outlined title, inserted as page 1.
 #     Generate art first (POST /generate kind="cover"), or reuse a panel:
 curl -s -X POST $BASE/api/agent/projects/$PID/cover -H 'Content-Type: application/json' \
@@ -557,15 +589,20 @@ Pick the prompt format per model — mismatched formats are the #1 quality kille
   `paper lantern`, `ink (medium)`. Tags are literal: `deer antlers` may summon
   an entire deer — phrase carefully. Keep a **fixed descriptor block per
   character** repeated in every prompt for consistency.
-- **Natural-language models** (`qwen_image*`): write full Chinese/English
+- **Natural-language models** (`qwen_image*`, Z-Image `ZImage/z_image_turbo*`;
+  the Wizard suggests prose for names matching qwen, flux, hidream, wan, sd3,
+  kolors or z-image/z_image/zimage): write full Chinese/English
   prose. They understand culture natively (棋盘→围棋, 蟠龙宝座, 汉字可读) and
   render Chinese text. Rules: describe a **single illustration** — never write
   分镜/分格/comic page, or the model draws mini-panels inside one image;
   keep character descriptions as a consistent prose block per character.
 
 `GET /api/agent/models` lists installed models with `architecture` metadata.
-Per-request overrides (`model`, `loras`, `prompt_format`, `init_image`,
-`init_creativity`) beat global settings; batch jobs can mix models.
+Per-request overrides (`model`, `steps`, `cfg_scale`, `loras`, `prompt_format`,
+`init_image`, `init_creativity`) beat the project's `settings.model` /
+`steps` / `cfgScale`, which beat global settings; batch jobs can mix models.
+The steps and CFG actually used are recorded in the asset metadata
+(`steps`, `cfg_scale`) and the PNG's parameters.
 `prompt_format` also controls how auto-injection joins text (`, ` for tags,
 `。` for prose) and is recorded in the asset metadata.
 
@@ -655,7 +692,8 @@ reproducible outside the asset index.
   `backend/services/generation.py` `generate()` (conditioning, IP-Adapter,
   content rating, the SwarmUI call, alpha fallback, PNG recipe chunks, the
   asset store, binding to the panel). The Assets endpoint uses the global
-  settings and skips the style/location/shot/character prompt blocks (its
+  settings (or the project's own model/steps/cfgScale, when it sets them)
+  and skips the style/location/shot/character prompt blocks (its
   prompt already has them); it answers `{success, image, asset_id, path,
   content_rating, notice?}`, `image` always an asset URL (also for an unknown
   project, which is then not bound), and `{success: false, error,
@@ -664,8 +702,9 @@ reproducible outside the asset index.
   SwarmUI is called.
 - SwarmUI must be reachable at the configured address (`GET
   /api/assets/swarmui/test` to probe). Steps/sampler/LoRA come from global
-  settings (`data/settings.json` → `swarmui`); model/loras may be overridden
-  per request.
+  settings (`data/settings.json` → `swarmui`); a project's `settings.model`,
+  `steps` and `cfgScale` replace the global model/steps/CFG for it;
+  model/steps/cfg_scale/loras may be overridden per request.
 - `remove_background: true` asks SwarmUI to cut the background. If SwarmUI's
   remover is missing or broken, the backend falls back to local `rembg`
   (if installed) or white-threshold matting; each asset reports

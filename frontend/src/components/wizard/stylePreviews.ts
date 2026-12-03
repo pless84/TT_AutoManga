@@ -32,8 +32,19 @@ export function characterPrompt(format: PromptFormat, look: string, style: strin
     : `${l}, solo, upper body, looking at viewer, simple background${s ? `, ${s}` : ''}`;
 }
 
-export function previewKey(model: string, format: PromptFormat, style: string): string {
-  return `${model || '(default model)'}|${format}|${style.trim().toLowerCase()}`;
+/** A style's own steps/CFG (a preset's, or the comic's) are part of the key;
+ *  without them the key is what it always was, so cached pictures stay. */
+export function previewKey(model: string, format: PromptFormat, style: string,
+  sampling?: { steps?: number; cfgScale?: number }): string {
+  const base = `${model || '(default model)'}|${format}|${style.trim().toLowerCase()}`;
+  return sampling?.steps || sampling?.cfgScale ? `${base}|${sampling.steps || ''}/${sampling.cfgScale || ''}` : base;
+}
+
+/** One preview to draw. ``format``/``steps``/``cfgScale`` override the
+ *  batch's format and the generation defaults (a turbo preset's 9 steps at
+ *  CFG 1); sent explicitly so the project's own steps/CFG never apply. */
+export interface PreviewJob {
+  key: string; prompt: string; model?: string; format?: PromptFormat; steps?: number; cfgScale?: number;
 }
 
 interface JobSnapshot {
@@ -46,7 +57,7 @@ export interface PreviewState {
   pending: Record<string, true>;
   errors: Record<string, string>;
   /** Draw these previews (keys already pending are skipped). */
-  draw: (jobs: { key: string; prompt: string; model?: string }[], opts: { format: PromptFormat; projectId?: string | null }) => Promise<void>;
+  draw: (jobs: PreviewJob[], opts: { format: PromptFormat; projectId?: string | null }) => Promise<void>;
   /** Drop a cached picture (e.g. its file is gone). */
   forget: (key: string) => void;
 }
@@ -92,8 +103,10 @@ export const useStylePreviews = create<PreviewState>()(
               project_id: projectId || undefined,
               concurrency: 1,
               jobs: todo.map(j => ({
-                prompt: j.prompt, seed: PREVIEW_SEED, prompt_format: format,
+                prompt: j.prompt, seed: PREVIEW_SEED, prompt_format: j.format || format,
                 ...(j.model ? { model: j.model } : {}),
+                ...(j.steps ? { steps: j.steps } : {}),
+                ...(j.cfgScale ? { cfg_scale: j.cfgScale } : {}),
                 apply_to_panel: false, inject_characters: false,
               })),
             },
