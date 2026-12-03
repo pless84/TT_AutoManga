@@ -8,6 +8,14 @@ import { api } from '../api/client';
  *  serialize and write all panels. The latest value is kept in memory, read
  *  back from there, and written when the page is hidden or closed. */
 const WRITE_MS = 500;
+
+/** Panels as the UI needs them: every panel has a `prompt` object. Panels
+ *  written through the agent API (or an old file) may lack one, and the
+ *  Prompt Lab / generation read `panel.prompt.turbo` straight away. */
+export function withPrompt<T extends { prompt?: unknown }>(panels: T[] | null | undefined): (T & { prompt: Panel['prompt'] })[] {
+  return (panels || []).map((p) => (p.prompt && typeof p.prompt === 'object' && !Array.isArray(p.prompt)
+    ? p : { ...p, prompt: {} })) as (T & { prompt: Panel['prompt'] })[];
+}
 const pendingWrites = new Map<string, unknown>();
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -133,14 +141,14 @@ export const useProjectStore = create<ProjectStore>()(
       // from whatever panel was in the store leaked one comic's art into
       // another (and the old load path then saved it there).
       setCurrentProject: (project) => {
-        set({ currentProject: project, panels: project?.panels || [] });
+        set({ currentProject: project, panels: withPrompt(project?.panels) });
       },
 
       loadProjectWithImages: async (projectId: string) => {
         try {
           const data = await api.get<{ project?: Project }>(`/api/projects/load/${projectId}`);
           if (data.project) {
-            set({ currentProject: data.project, panels: (data.project.panels || []) as Panel[] });
+            set({ currentProject: data.project, panels: withPrompt(data.project.panels as Panel[]) });
           }
         } catch {
           // offline load failed: keep whatever is already in the store
@@ -159,7 +167,7 @@ export const useProjectStore = create<ProjectStore>()(
         generatingPanels: state.generatingPanels.filter((id) => id !== panelId),
       })),
       
-      setPanels: (panels) => set({ panels }),
+      setPanels: (panels) => set({ panels: withPrompt(panels) }),
       
       addPanel: (panel) => set((state) => ({ panels: [...state.panels, panel] })),
       
@@ -236,6 +244,11 @@ export const useProjectStore = create<ProjectStore>()(
       // the backend has the project; this keeps UI preferences and an unsaved
       // storyboard's text (no images) across a reload, written throttled
       storage: throttledStorage(),
+      // a stored storyboard from before panels always had a prompt
+      merge: (persisted, current) => {
+        const p = (persisted || {}) as Partial<ProjectStore>;
+        return { ...current, ...p, panels: p.panels ? withPrompt(p.panels) : current.panels };
+      },
       partialize: (state) => ({
         settings: state.settings,
         activeTab: state.activeTab,

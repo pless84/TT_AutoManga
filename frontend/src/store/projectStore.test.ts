@@ -38,3 +38,17 @@ describe('projectStore persistence', () => {
     vis.mockRestore();
   });
 });
+
+describe('panels without a prompt', () => {
+  it('gets an empty prompt object wherever the store takes panels in', async () => {
+    const { withPrompt } = await import('./projectStore');
+    const bare = { id: 'panel_1', order: 0, scene: 'a', characters: [], dialogue: '' } as unknown as Panel;
+    expect(withPrompt([bare])[0].prompt).toEqual({});
+    expect(withPrompt([{ ...bare, prompt: { turbo: 'x' } }])[0].prompt).toEqual({ turbo: 'x' });
+    expect(withPrompt(null)).toEqual([]);
+    useProjectStore.getState().setPanels([bare]);
+    expect(useProjectStore.getState().panels[0].prompt).toEqual({});
+    useProjectStore.getState().setCurrentProject({ id: 'x', name: 'x', panels: [bare] } as never);
+    expect(useProjectStore.getState().panels[0].prompt).toEqual({});
+  });
+});
