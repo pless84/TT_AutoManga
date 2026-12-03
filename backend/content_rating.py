@@ -199,7 +199,7 @@ def character_record(name: str, project: Optional[Dict[str, Any]] = None,
         a = normalize_age(c.get("age"))
         if a is not None:
             age = a
-        for k in ("appearance", "description", "prompt_block"):
+        for k in ("appearance", "appearanceProse", "description", "prompt_block"):
             if c.get(k):
                 texts.append(str(c[k]))
     return {"name": str(name or "").strip(), "age": age, "text": ", ".join(texts), "found": bool(entries)}

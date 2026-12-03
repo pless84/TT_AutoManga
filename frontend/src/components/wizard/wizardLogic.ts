@@ -184,6 +184,7 @@ export interface LibraryCharacter {
   name: string;
   description?: string;
   appearance?: string;
+  appearanceProse?: string | null;
   image?: string;
   lora?: { name?: string } | null;
   refWeight?: number | null;
@@ -198,14 +199,16 @@ export function findInLibrary(name: string, library: LibraryCharacter[]): Librar
   return library.find(c => key(c.name) === key(name));
 }
 
-/** The prompt text generation injects for a library character. */
 /** A SwarmUI model name without its folder and extension, for labels. */
 export function modelLabel(model: string): string {
   return (model.split('/').pop() || model).replace(/\.(safetensors|ckpt|gguf)$/i, '');
 }
 
-export function libraryLook(c: LibraryCharacter): string {
-  return (c.appearance || c.description || '').trim();
+/** The prompt text generation injects for a library character: its prose
+ *  look for prose prompts when it has one, else its tag look. */
+export function libraryLook(c: LibraryCharacter, format: PromptFormat = 'danbooru'): string {
+  const prose = format === 'prose' ? (c.appearanceProse || '').trim() : '';
+  return prose || (c.appearance || c.description || '').trim();
 }
 
 /** Names to offer as one-click chips for a panel: the picked cast, then names

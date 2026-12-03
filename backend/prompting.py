@@ -4,7 +4,8 @@ Character blocks resolve per panel: project-scoped entries
 (``project.settings.characters = [{name, prompt_block}]``) win over the
 global character library (``data/characters.json``), matched by name
 (case-insensitive). Global entries use their ``appearance`` (falling back to
-``description``) as the prompt block.
+``description``) as the prompt block; a prose-format generation uses their
+``appearanceProse`` instead when they have one.
 
 Characters can also carry a trained LoRA (``lora = {name, weight, trigger}``,
 the SwarmUI name relative to Models/Lora, e.g. ``SecondFloor/sf_nova``);
@@ -39,19 +40,22 @@ def _global_characters() -> List[Dict[str, Any]]:
     return [c for c in chars if isinstance(c, dict)] if isinstance(chars, list) else []
 
 
-def _global_blocks() -> Dict[str, str]:
+def _global_blocks(prose: bool = False) -> Dict[str, str]:
     out = {}
     for c in _global_characters():
         name = (c.get("name") or "").strip()
-        block = (c.get("appearance") or c.get("description") or "").strip()
+        block = ((prose and str(c.get("appearanceProse") or "").strip())
+                 or (c.get("appearance") or c.get("description") or "").strip())
         if name and block:
             out[name.lower()] = block
     return out
 
 
-def resolve_blocks(project: Dict[str, Any]) -> Dict[str, str]:
-    """Merged {lowercase name -> prompt block}; project entries win."""
-    merged = _global_blocks()
+def resolve_blocks(project: Dict[str, Any], prose: bool = False) -> Dict[str, str]:
+    """Merged {lowercase name -> prompt block}; project entries win. With
+    ``prose`` (a prose-format generation), a library character's
+    ``appearanceProse`` replaces its tag look when it has one."""
+    merged = _global_blocks(prose)
     for c in (project.get("settings") or {}).get("characters") or []:
         name = (c.get("name") or "").strip()
         block = (c.get("prompt_block") or "").strip()
@@ -72,10 +76,12 @@ def _without_solo(block: str) -> str:
     return ", ".join(p for p in kept if p) if len(kept) != len(parts) else block
 
 
-def blocks_for_panel(project: Dict[str, Any], panel: Dict[str, Any]) -> List[str]:
+def blocks_for_panel(project: Dict[str, Any], panel: Dict[str, Any],
+                     prose: bool = False) -> List[str]:
     """Prompt blocks for the characters listed on a panel, in panel order.
-    On a panel with several characters, ``solo`` tags are dropped from them."""
-    blocks = resolve_blocks(project)
+    On a panel with several characters, ``solo`` tags are dropped from them.
+    ``prose``: library characters' prose looks (``resolve_blocks``)."""
+    blocks = resolve_blocks(project, prose)
     names = [str(n).strip() for n in panel.get("characters") or [] if str(n).strip()]
     several = len({n.lower() for n in names}) > 1
     out = []

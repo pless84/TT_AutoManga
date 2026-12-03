@@ -674,6 +674,8 @@ export const zh: TranslationKeys = {
     generating: '生成中...',
     appearance: '外貌描述',
     appearancePlaceholder: '用于AI生成的外貌描述...',
+    appearanceProse: '外貌描述（自然语言）',
+    appearanceProsePlaceholder: '用句子写同样的外貌，供自然语言模型使用：一位三十多岁的高个女子……',
     save: '保存',
     cancel: '取消',
     name: '名称',

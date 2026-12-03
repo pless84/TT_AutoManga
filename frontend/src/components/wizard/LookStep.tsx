@@ -103,7 +103,7 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
   // one character alone in the chosen style and model ("Render in this style")
   const lookOf = (n: string) => {
     const lib = findInLibrary(n, library);
-    return (blocks[n] || '').trim() || (lib ? libraryLook(lib) : '');
+    return (blocks[n] || '').trim() || (lib ? libraryLook(lib, state.promptFormat) : '');
   };
   const charKey = (n: string) => `char|${keyOf(ownLook)}|${lookOf(n).toLowerCase()}`;
   const renderChar = (n: string) => {
@@ -190,7 +190,7 @@ export function LookStep({ state, update, project, refresh, run, busy, goTo, w, 
           <div className="wizard-cast">
             {cast.map(n => {
               const lib = findInLibrary(n, library);
-              const look = lib ? libraryLook(lib) : '';
+              const look = lib ? libraryLook(lib, state.promptFormat) : '';
               const ck = charKey(n);
               const rendered = previews.images[ck];
               const rendering = !!previews.pending[ck];

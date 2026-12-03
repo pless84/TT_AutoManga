@@ -15,6 +15,7 @@ const en = {
   name: 'The name used on panels. It must match the name in a panel\'s characters list to be applied.',
   description: 'Notes for you: personality, role, backstory. Not sent to the image model.',
   appearance: 'How they look, e.g. "white hair, blue eyes, blue kimono". Added to every panel prompt they appear in.',
+  appearanceProse: 'The same look written as sentences, used instead of Appearance when a project writes prose prompts (the Painted graphic novel style, Z-Image, Qwen). Empty: Appearance is used there too.',
   lora: 'A LoRA is a small add-on model trained on this character. Its trigger word and weight are added when they appear.',
   loraWeight: 'How strongly the LoRA applies. 0.8 is a good start; panels with several characters use 60% of it.',
   loraTrigger: 'The word the LoRA was trained on. Added to the prompt to activate it; leave empty to use the default.',

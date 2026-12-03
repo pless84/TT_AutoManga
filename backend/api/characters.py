@@ -58,6 +58,9 @@ class CharacterInput(BaseModel):
     name: str
     description: str = ""
     appearance: Optional[str] = None
+    # the look as prose, for prose-format generations (Z-Image, the painted
+    # style); None/empty = the tag look (``appearance``) is used there too
+    appearanceProse: Optional[str] = None
     image: Optional[str] = None
     sourcePanelIds: List[str] = []
     lora: Optional[CharacterLora] = None
@@ -202,6 +205,11 @@ def update_character(character_id: str, updates: Dict[str, Any]):
                     or not math.isfinite(w) or not 0 <= w <= 1:
                 raise HTTPException(status_code=422, detail="refWeight: a number from 0 to 1 (0 = off)")
             updates["refWeight"] = round(float(w), 3) or None
+    if "appearanceProse" in updates:
+        v = updates["appearanceProse"]
+        if v is not None and not isinstance(v, str):
+            raise HTTPException(status_code=422, detail="appearanceProse: text (or null)")
+        updates["appearanceProse"] = (v or "").strip() or None
     if "age" in updates:
         # null clears it; else a whole number 0-120
         a = updates["age"]
