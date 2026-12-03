@@ -1,0 +1,21 @@
+.writer-prompt { display: flex; flex-direction: column; gap: var(--space-xs); margin-top: var(--space-sm); }
+.writer-prompt-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-sm); }
+.writer-prompt-head .btn { display: inline-flex; align-items: center; gap: var(--space-xs); padding: 4px 10px; font-size: 13px; flex-shrink: 0; }
+.writer-prompt textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+.writer-prompt-dialog {
+  margin: auto;   /* the global "* { margin: 0 }" reset would pin a modal dialog to the top left */
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: var(--space-md);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-elevated);
+}
+.writer-prompt-dialog::backdrop { background: color-mix(in srgb, #000 45%, transparent); }
+.writer-prompt-dialog textarea { min-height: 50vh; }
+.writer-prompt-title { display: flex; align-items: center; gap: var(--space-sm); }
+.writer-prompt-title svg { color: var(--accent-primary); }
+.writer-prompt-title .btn { margin-left: auto; }

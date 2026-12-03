@@ -8,6 +8,8 @@ import { tipsHook } from '../../hooks/useTips';
 const en = {
   // script list
   refresh: 'Reload the script list from the Comics folder',
+  writerPrompt: 'Show a prompt for ChatGPT, Claude or another AI, so it writes your story as a script this tab converts well',
+  copyWriterPrompt: 'Copy the prompt to the clipboard',
   upload: 'Upload .comic, .txt or .md scripts (or drop them on this list). A writer\'s script (PAGE 1 / PANEL 1 / VISUAL: ...) is converted to .comic. An existing script is never overwritten.',
   newScript: 'Create a new, empty script',
   newName: 'File name for the new script: letters, digits, - and _, no extension',

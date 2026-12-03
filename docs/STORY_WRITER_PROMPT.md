@@ -8,7 +8,7 @@ age or gender), then run Plan before painting.
 
 The Create wizard's Story step shows this prompt with a Copy button ("Prompt for
 a writer AI"). It reads the ````text block below at build time
-(`frontend/src/components/wizard/storyWriterPrompt.ts`), so edit it here and
+(`frontend/src/components/writerPrompt/storyWriterPrompt.ts`), so edit it here and
 rebuild the frontend.
 
 To use the AutoManga API directly instead, ask for JSON panels (`scene`,
