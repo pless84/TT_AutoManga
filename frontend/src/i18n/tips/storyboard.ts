@@ -7,6 +7,8 @@ const en = {
   story: 'Paste a chapter or a few paragraphs, or drop a .md/.txt file here. The AI splits it into panels.',
   detail: 'Fewer, broader panels on the left; more, finer panels on the right.',
   generate: 'Split the text into panels with the AI model from Settings → API. This replaces the current panels.',
+  writerPrompt: 'Show a prompt for ChatGPT, Claude or another AI, so it writes your story as a comic script the storyboard reads well',
+  copyWriterPrompt: 'Copy the prompt to the clipboard',
   importFile: 'Load a .md or .txt file into the text box (UTF-8, UTF-16 or GBK). You can also drop it on the box.',
   addPanel: 'Add an empty panel at the end to write yourself',
   drag: 'Drag to change the panel order',
