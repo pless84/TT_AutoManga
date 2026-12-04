@@ -384,7 +384,14 @@ class OpenAIClient:
         """{"panels": [...]} or {"panels": [], "error": "..."}. Asks for
         structured output (falls back without it when the endpoint refuses
         it), repairs near-JSON, and retries the model once with the parse
-        error before giving up."""
+        error before giving up. A writer's script (PAGE / PANEL / VISUAL) is
+        read one panel per script panel instead, without the LLM
+        (``"source": "script"``): asked for 5-6 scenes, the LLM summarises it."""
+        from ..script_panels import script_panels
+        panels = script_panels(text)
+        if panels:
+            logger.info("storyboard: read %d panels from a writer's script", len(panels))
+            return {"panels": panels, "source": "script"}
         detail_prompts = {
             1: "Provide a very abstract summary with only 1-2 key scenes.",
             2: "Provide a brief summary with 3-4 main scenes.",

@@ -5,7 +5,7 @@ import { tipsHook } from '../../hooks/useTips';
 // The Chinese text is in zh/storyboard.ts (loaded with the zh translations).
 const en = {
   story: 'Paste a chapter or a few paragraphs, or drop a .md/.txt file here. The AI splits it into panels.',
-  detail: 'Fewer, broader panels on the left; more, finer panels on the right.',
+  detail: 'Fewer, broader panels on the left; more, finer panels on the right. A comic script (PAGE / PANEL / VISUAL) is read panel for panel, whatever the setting.',
   generate: 'Split the text into panels with the AI model from Settings → API. This replaces the current panels.',
   writerPrompt: 'Show a prompt for ChatGPT, Claude or another AI, so it writes your story as a comic script the storyboard reads well',
   copyWriterPrompt: 'Copy the prompt to the clipboard',

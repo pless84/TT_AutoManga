@@ -850,6 +850,19 @@ OpenAI-compatible LLM and stores the resulting panels. You lose creative
 control over scene wording — most agents should write panels directly
 (step 2 of the golden path) and skip this.
 
+A writer's script (`PAGE 1` / `PANEL 1` / `VISUAL:` / `NAME (O.S.): line`, or
+Markdown `## Page 1` / `**Panel 1.**`; the layout of
+`docs/STORY_WRITER_PROMPT.md`) is not sent to the LLM: `backend/script_panels.py`
+reads it one panel per script panel (both storyboard routes, the Storyboard tab
+and the Wizard; the result carries `"source": "script"`, `detail_level` is
+ignored). `scene` = the VISUAL without its camera word, which becomes `shot`;
+`dialogue` = `Name: line` and `CAPTION: text` lines (tags such as (THOUGHT)
+dropped, SFX left out, a line all in parentheses added to the scene);
+`characters` = cast names written as names (`MAYA`, `Maya`) in the VISUAL plus
+speakers who aren't off-panel ((O.S.), (V.O.), (on screen), (phone), …). An
+off-panel speaker's line keeps its `Name:` label. Text without PANEL headings
+goes to the LLM as before.
+
 Every LLM call (`backend/core/openai_client.py` `chat_completion`) waits up to
 15 min (`LLM_TIMEOUT`; a local model answers one request at a time, so a call
 queued behind another, or a model still loading, takes minutes). Failures say

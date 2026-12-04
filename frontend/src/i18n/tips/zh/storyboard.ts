@@ -3,7 +3,7 @@ import type en from '../storyboard';
 
 const zh: typeof en = {
   story: '粘贴一章或几段文字，或把 .md/.txt 文件拖到这里，AI 会把它拆成分镜。',
-  detail: '向左分镜更少更概括，向右更多更细致。',
+  detail: '向左分镜更少更概括，向右更多更细致。漫画脚本（PAGE / PANEL / VISUAL）会逐格读入，不受此设置影响。',
   generate: '用 设置 → API 中的 AI 模型拆分文本，会替换当前分镜。',
   writerPrompt: '显示一段给 ChatGPT、Claude 等 AI 的提示词，让它把故事写成分镜容易读懂的漫画脚本',
   copyWriterPrompt: '把提示词复制到剪贴板',
