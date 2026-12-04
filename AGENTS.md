@@ -338,6 +338,9 @@ PID=$(curl -s -X POST $BASE/api/agent/projects -H 'Content-Type: application/jso
 #    - Dialogue lines "Name：台词" (or "Name: ") mark the speaker when Name
 #      is in that panel's characters — the bubble records `speaker`, and with
 #      2+ speakers in one panel the tails point opposite ways (check preview).
+#      When Name is another panel's character (or a project character
+#      block), not this panel's, the line is an off-panel voice: the label is
+#      dropped from the balloon and no `speaker` is recorded.
 #    - Write speech, not prose. If a line does mix quotes and third-person
 #      narration ('Hi!' Yuki says softly.), assembly letters only the quoted
 #      speech and sets `speaker` when the narration names the panel character
@@ -860,7 +863,8 @@ ignored). `scene` = the VISUAL without its camera word, which becomes `shot`;
 dropped, SFX left out, a line all in parentheses added to the scene);
 `characters` = cast names written as names (`MAYA`, `Maya`) in the VISUAL plus
 speakers who aren't off-panel ((O.S.), (V.O.), (on screen), (phone), …). An
-off-panel speaker's line keeps its `Name:` label. Text without PANEL headings
+off-panel speaker's line keeps its `Name:` label (page assembly drops it
+from the balloon, see §4 step 2). Text without PANEL headings
 goes to the LLM as before.
 
 Every LLM call (`backend/core/openai_client.py` `chat_completion`) waits up to

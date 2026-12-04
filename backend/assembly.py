@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import face_avoid, tail_aim
 from .prompting import pronouns_for_panel, resolve_blocks
@@ -97,20 +97,30 @@ _OTHER_VOICE = re.compile(r"^\s*[(（\[【<＜{]|[:：]")      # a label, a brac
 
 
 def panel_dialogue(text: str, characters: List[str] = (),
-                   max_bubbles: int = 3, pronouns: Optional[Dict[str, str]] = None) -> List[tuple]:
+                   max_bubbles: int = 3, pronouns: Optional[Dict[str, str]] = None,
+                   voices: Sequence[str] = ()) -> List[tuple]:
     """parse_dialogue's balloons as ``(speaker, text, whose)``: ``whose`` is
     the character the balloon's tail belongs to (also when only the first
     balloon of a labelled line names them), ANYONE for a line that names
     nobody, None when it may be somebody else's (an unknown name, a caption,
-    narration around a quote). ``pronouns``: see quoted_speech."""
+    narration around a quote). ``pronouns``: see quoted_speech. ``voices``:
+    people of the story who aren't in this panel; a ``Name: `` label of
+    theirs (an off-panel line, (O.S.) in a script) is dropped from the
+    balloon, which stays nobody's here."""
     characters = list(characters or [])
     parts = _dialogue_parts(text, characters, max_bubbles, pronouns)
     out: List[tuple] = []
     texts, last_line, whose = [], None, None
     for who, t, group, line, plain in parts:
+        off = False
         if group is None:
             who, t = split_speaker(t, characters)
-        if who:
+            if not who and voices:
+                off, t = split_speaker(t, voices)
+        if off:
+            out.append((None, None))
+            whose = None            # the rest of the line is theirs too, not this panel's
+        elif who:
             out.append((who, who if line is not None else None))    # merged lines: several voices
             whose = who if plain else None          # what follows on a plain line is theirs too
         else:
@@ -234,7 +244,18 @@ def _said(project: dict, panel: dict, blocks: Callable) -> List[tuple]:
             pronouns = pronouns_for_panel(project, panel, blocks())
         except Exception as e:      # odd character data
             logger.warning("pronouns not matched: %s", e)
-    return panel_dialogue(text, characters, pronouns=pronouns)
+    return panel_dialogue(text, characters, pronouns=pronouns, voices=_voices(project, characters))
+
+
+def _voices(project: dict, characters: List[str]) -> List[str]:
+    """The project's people (its panels' characters and its character
+    blocks) who aren't among ``characters``: see panel_dialogue."""
+    here = {c.casefold() for c in characters if isinstance(c, str)}
+    names = [c for p in project.get("panels") or [] for c in (p.get("characters") or [])]
+    names += [c.get("name") for c in ((project.get("settings") or {}).get("characters") or [])
+              if isinstance(c, dict)]
+    return list(dict.fromkeys(n.strip() for n in names
+                              if isinstance(n, str) and n.strip() and n.strip().casefold() not in here))
 
 
 def block_reader(project: dict) -> Callable:
