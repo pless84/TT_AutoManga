@@ -18,6 +18,22 @@ class LLMHTTPError(Exception):
         self.status = status
 
 
+class LLMTimeout(Exception):
+    """No answer within LLM_TIMEOUT (the message says "timed out")."""
+
+
+class LLMBadReply(Exception):
+    """HTTP 200 without a chat reply in it: an error body (LM Studio sends
+    {"error": "..."} with 200 while a model unloads or after a crash), or not
+    JSON at all."""
+
+
+# a local model answers one request at a time: a storyboard queued behind
+# another request (or a model still loading) needs minutes, and a request we
+# give up on keeps the model busy anyway
+LLM_TIMEOUT = 900.0
+
+
 class StoryboardJSONError(ValueError):
     """The model's storyboard reply could not be read as JSON panels."""
 
@@ -320,15 +336,19 @@ class OpenAIClient:
         )
         
         try:
-            async with httpx.AsyncClient(timeout=300.0, trust_env=False, http2=False) as http_client:
+            async with httpx.AsyncClient(timeout=LLM_TIMEOUT, trust_env=False, http2=False) as http_client:
                 response = await http_client.post(
                     url,
                     headers=headers,
                     json=payload
                 )
+        except httpx.TimeoutException as e:
+            logger.warning("openai.chat_completion timed out url=%s", url)
+            raise LLMTimeout(f"timed out: no answer from {url} within {int(LLM_TIMEOUT // 60)} min "
+                             "(the model may still be loading, or busy with another request)") from e
         except httpx.HTTPError as e:
             logger.exception("openai.chat_completion transport error url=%s: %s", url, e)
-            raise
+            raise httpx.TransportError(f"could not reach {url}: {e or e.__class__.__name__}") from e
         
         logger.info(
             "openai.chat_completion response status=%d url=%s",
@@ -344,8 +364,21 @@ class OpenAIClient:
                 error_text,
             )
             raise LLMHTTPError(response.status_code, error_text)
-        
-        return response.json()
+
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("choices"), list) or not data["choices"] \
+                or not isinstance(data["choices"][0], dict) or "message" not in data["choices"][0]:
+            err = data.get("error") if isinstance(data, dict) else None
+            if isinstance(err, dict):
+                err = err.get("message") or json.dumps(err)
+            body = (response.text or "")[:300]
+            logger.error("openai.chat_completion 200 without a reply url=%s body=%s", url, body)
+            raise LLMBadReply(f"the LLM answered with an error: {err}" if err
+                              else f"{url} answered, but not an OpenAI-compatible reply: {body[:200]!r}")
+        return data
 
     async def generate_storyboard(self, text: str, detail_level: int) -> Dict[str, Any]:
         """{"panels": [...]} or {"panels": [], "error": "..."}. Asks for
@@ -391,7 +424,12 @@ Novel text:
             return result["choices"][0]["message"]["content"] or ""
 
         try:
-            content = await ask(messages)
+            try:
+                content = await ask(messages)
+            except LLMBadReply as e:
+                # e.g. LM Studio still loading or reloading the model: once more
+                logger.warning("storyboard: %s; asking again", e)
+                content = await ask(messages)
             try:
                 return {"panels": parse_storyboard(content)}
             except StoryboardJSONError as e:
@@ -411,7 +449,9 @@ Novel text:
                             f"twice ({e2}). Try again, or pick a stronger model in "
                             "Settings → API"}
         except Exception as e:
-            return {"panels": [], "error": str(e)}
+            msg = str(e) or e.__class__.__name__
+            logger.warning("storyboard failed (model %s): %s", self.model or "default", msg)
+            return {"panels": [], "error": msg}
 
     async def enhance_prompt(self, scene_description: str, mode: str) -> Dict[str, Any]:
         if mode == "turbo":
