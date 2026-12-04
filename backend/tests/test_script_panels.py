@@ -140,3 +140,11 @@ GUIDE (to Maya): Pressure's dropping.
         "characters": ["Guide"],        # MAYA never speaks or appears in capitals here: not a known name
         "dialogue": "Client: The offer still stands.\nGuide: Pressure's dropping.",
         "shot": "wide"}]
+
+
+def test_long_odd_lines_parse_in_linear_time():
+    import time
+    junk = ["(" + " " * 50000 + "x", "A" + " " * 50000 + "x", "A" * 50000 + "x", "JADE" + " (" * 20000]
+    t = time.monotonic()
+    script_panels("PAGE 1\nPANEL 1\nCAPTION: " + junk[0] + "\n" + "\n".join(junk))
+    assert time.monotonic() - t < 1

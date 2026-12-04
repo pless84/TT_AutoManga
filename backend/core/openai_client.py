@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -388,7 +389,7 @@ class OpenAIClient:
         read one panel per script panel instead, without the LLM
         (``"source": "script"``): asked for 5-6 scenes, the LLM summarises it."""
         from ..script_panels import script_panels
-        panels = script_panels(text)
+        panels = await asyncio.to_thread(script_panels, text)
         if panels:
             logger.info("storyboard: read %d panels from a writer's script", len(panels))
             return {"panels": panels, "source": "script"}

@@ -30,12 +30,12 @@ _CAPTION = re.compile(r"^(?:caption|narration|narrator)(?:\s*\([^)]*\))?\s*:\s*(
 _SKIP = re.compile(r"^(?:sfx|fx|sound|text|sign|screen|note|notes|transition|title|issue|writer|artist)"
                    r"(?:\s*\([^)]*\))?\s*:", re.IGNORECASE)
 # NAME (MOD): line, the name in capitals (or a cast name in any case)
-_LINE = re.compile(r"^([A-Za-z][\w .'’-]{0,23}?)\s*(?:\(([^)]{0,24})\))?\s*:\s*(.+)$")
+_LINE = re.compile(r"^([A-Za-z][\w.'’-]*(?: [\w.'’-]+)*)(?:\s*\(([^)]{0,24})\))?\s*:\s*(.+)$")
 # a voice from outside the picture: (O.S.), (V.O.), (OFF), (on screen), (phone), (radio), ...
 _OFF = re.compile(r"\b(?:o\.?\s?s|v\.?\s?o|off(?:[- ]?(?:panel|screen))?|on[- ]?screen|screen|phone|radio|tv"
                   r"|intercom|recording|email|text|filtered|speaker)\b\.?", re.IGNORECASE)
 _CAST = re.compile(r"^\s*[-*•]\s*([A-Z][A-Z .'’-]{0,23}?)\s*[(,:—–-]")
-_NONE = re.compile(r"^\(?\s*(?:none|n/?a|-+)?\s*\)?\.?$", re.IGNORECASE)
+_NONE = re.compile(r"^\(?\s*(?:(?:none|n/?a|-+)\s*)?\)?\.?$", re.IGNORECASE)
 _SHOT = re.compile(
     r"^(?:(extreme\s+close[\s-]?up|ecu|xcu)|(close[\s-]?up|cu)|(medium(?:\s+shot)?|mid(?:\s+shot)?)"
     r"|(wide(?:\s+shot)?|establishing(?:\s+shot)?|long\s+shot)|(splash(?:\s+(?:page|panel))?))\b"
@@ -111,6 +111,8 @@ def script_panels(text: str) -> Optional[List[Dict]]:
         if _SKIP.match(line):
             continue
         m = _LINE.match(line)
+        if m and len(m.group(1)) > 24:
+            m = None
         if m and (m.group(1) == m.group(1).upper() or m.group(1).casefold() in cast):
             name, mods, said = m.group(1).strip(), m.group(2) or "", m.group(3).strip()
             if _NONE.match(said):
