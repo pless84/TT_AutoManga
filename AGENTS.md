@@ -347,7 +347,13 @@ PID=$(curl -s -X POST $BASE/api/agent/projects -H 'Content-Type: application/jso
 #    - "Phone: text" (also Message:, Text message:, SMS:, Email:,
 #      Notification:, Chat:) is lettered as one message box: a narration box
 #      in the Comics importer's screen-text colours (#dff1ff / #10233a,
-#      left-aligned), without the label and without a speaker.
+#      left-aligned), without the label and without a speaker; a stage
+#      direction such as "(screen reads: '…')" shows only the words.
+#    - A note in a speaker label: "Name (thought):" is a thought bubble,
+#      "(whisper)" a whisper balloon, "(V.O.)"/"(O.S.)"/"(off)"/... an
+#      off-panel voice (no speaker), any other note is dropped; a label
+#      that is a character's own name ("Maya (younger)") is not a note.
+#      "SFX:" lines get no balloon (add SFX as text elements, step 5e).
 #    - Write speech, not prose. If a line does mix quotes and third-person
 #      narration ('Hi!' Yuki says softly.), assembly letters only the quoted
 #      speech and sets `speaker` when the narration names the panel character
