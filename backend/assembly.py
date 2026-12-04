@@ -93,6 +93,8 @@ def parse_dialogue(text: str, characters: List[str] = (),
 
 
 ANYONE = object()       # "nobody is named": in a panel with one character, theirs
+# a caption line: lettered as a narration box, without its label
+CAPTION_RE = re.compile(r"^\s*(?:caption|narration|narrator|旁白)\s*[:：]\s*(.*)$", re.IGNORECASE | re.DOTALL)
 _OTHER_VOICE = re.compile(r"^\s*[(（\[【<＜{]|[:：]")      # a label, a bracketed narration
 
 
@@ -184,6 +186,10 @@ def _dialogue_parts(text, characters, max_bubbles, pronouns=None):
     quotation = 0
     for n, seg in enumerate(s.strip() for s in re.split(r"[\n]+", text) if s.strip()):
         seg = _DOUBLE.sub(r"*\2*", seg)
+        if CAPTION_RE.match(seg):           # one box, not a balloon per sentence
+            if caption_text(seg):
+                out.append((None, seg, None, n, False))
+            continue
         quoted = quoted_speech(seg, characters, pronouns)
         # somebody else comes in: a later "she" may be them
         if pronouns and (line_brings_somebody(seg, characters) or (
@@ -305,11 +311,19 @@ def _halves(text: str, label: int = 0) -> Optional[Tuple[str, str]]:
 
 
 def classify_bubble(text: str) -> str:
-    """Auto-assembled dialogue is ALWAYS a plain speech balloon. Shout stars,
-    whisper dashes and narration boxes are deliberate stylistic accents —
-    sprinkling them on every exclamation line devalues them; add them via an
-    element PATCH on the few lines that truly carry the beat."""
-    return "speech"
+    """Auto-assembled dialogue is a plain speech balloon, and a
+    ``CAPTION: `` line a narration box (see caption_text). Shout stars and
+    whisper dashes are deliberate stylistic accents — sprinkling them on
+    every exclamation line devalues them; add them via an element PATCH on
+    the few lines that truly carry the beat."""
+    return "narration" if CAPTION_RE.match(text) else "speech"
+
+
+def caption_text(text: str) -> Optional[str]:
+    """The text of a ``CAPTION: `` (``NARRATION: ``, ``旁白：``) line, None
+    for any other line."""
+    m = CAPTION_RE.match(text)
+    return m.group(1).strip() if m else None
 
 
 def build_page(spec: dict, project: dict,
@@ -396,7 +410,10 @@ def _letter_slot(project: dict, panel: dict, slot: dict, page: dict, opts: dict,
                 at = _speaker_faces([whose for _, _, whose in said], panel, people_of(project, panel, found))
         except Exception as e:
             logger.warning("speakers not looked for: %s", e)
-    els = _balloons([t for _, t in parsed], slot, page, opts, reading, panel.get("shot"), found, at, fonts)
+    texts = [t for _, t in parsed]
+    kinds = [classify_bubble(t) for t in texts]
+    texts = [caption_text(t) if k == "narration" else t for t, k in zip(texts, kinds)]
+    els = _balloons(texts, slot, page, opts, reading, panel.get("shot"), found, at, fonts, kinds)
     out: List[dict] = []
     for (speaker, _, whose), el in zip(said, els):
         if el:
@@ -568,14 +585,16 @@ _NOT_GEOMETRY = ("id", "src", "originalSrc", "zIndex", "locked", "visible", "lab
 
 
 def _balloons(texts: List[str], slot: dict, page: dict, opts: dict, reading: str, shot: Optional[str],
-              faces, at: Optional[List[Optional[int]]], fonts) -> List[dict]:
-    """A panel's balloons, placed. Remembered by everything that decides
+              faces, at: Optional[List[Optional[int]]], fonts, kinds: Optional[List[str]] = None) -> List[dict]:
+    """A panel's balloons, placed (``kinds``: their bubbleType, default
+    speech). Remembered by everything that decides
     where they go, so a page built before the project lock (see
     faces.detect_first) costs next to nothing under it."""
     if not texts:
         return []
     avoid = bool(faces and opts.get("avoidFaces", True))
-    blob = json.dumps([texts, {k: v for k, v in slot.items() if k not in _NOT_GEOMETRY}, page["width"], page["height"],
+    kinds = kinds or ["speech"] * len(texts)
+    blob = json.dumps([texts, kinds, {k: v for k, v in slot.items() if k not in _NOT_GEOMETRY}, page["width"], page["height"],
                        opts, reading, shot, faces if avoid else None, at if avoid else None, fonts],
                       sort_keys=True, default=repr)
     key = hashlib.sha256(blob.encode("utf-8", "surrogatepass")).hexdigest()
@@ -584,7 +603,7 @@ def _balloons(texts: List[str], slot: dict, page: dict, opts: dict, reading: str
         if known is not None:
             _placed.move_to_end(key)
     if known is None:
-        els = [_make_bubble(t, slot, page, opts, shot=shot) for t in texts]
+        els = [_make_bubble(t, slot, page, opts, shot=shot, kind=k) for t, k in zip(texts, kinds)]
         _place_bubbles(els, slot, page, opts, reading, shot)
         if avoid:
             try:
@@ -623,14 +642,15 @@ def _apply_dynamic_corners(slots: List[dict]) -> None:
 
 
 def _make_bubble(text: str, slot: dict, page: dict, opts: dict,
-                 shot: str = None, width: float = None) -> dict:
+                 shot: str = None, width: float = None, kind: Optional[str] = None) -> dict:
     """One balloon sized for its text; build_page moves it into place with
-    _place_bubbles. ``width`` (% of the page) widens horizontal text."""
+    _place_bubbles. ``width`` (% of the page) widens horizontal text;
+    ``kind``: its bubbleType (default: classify_bubble)."""
     fs = opts.get("fontSize", 14)
     pad = 10
     fw, fh = slot["width"], slot["height"]
     vertical = bool(opts.get("vertical", True))
-    bt = classify_bubble(text)
+    bt = kind or classify_bubble(text)
     close = shot in ("close-up", "extreme-close-up")
     if vertical:
         # Vertical layout: tight columns run top-to-bottom, right-to-left.
@@ -661,8 +681,8 @@ def _make_bubble(text: str, slot: dict, page: dict, opts: dict,
         bh_px = n_lines * fs * 1.4 + 2 * pad
     # Assembled bubbles are sized tight to the text block; ellipse/star shapes
     # need headroom or the renderer's shape-fit check would shrink the font.
-    # shout/narration keys stay for bubbles those types via PATCH later —
-    # assembly itself now only ever emits speech.
+    # shout stays for balloons given that type via PATCH later — assembly
+    # itself emits speech, and narration for caption lines.
     headroom = {"shout": 1.45, "narration": 1.05}.get(bt, 1.3)
     bh_px *= headroom
     if vertical:
@@ -724,7 +744,7 @@ def _place_bubbles(els: List[dict], slot: dict, page: dict, opts: dict, reading:
 
     def widened():
         wide = [dict(el, **{k: w[k] for k in ("width", "height")}) for el, w in
-                ((el, _make_bubble(el["text"], slot, page, opts, width=room_w)) for el in els)]
+                ((el, _make_bubble(el["text"], slot, page, opts, width=room_w, kind=el["bubbleType"])) for el in els)]
         for el in wide:
             el["width"] = round(min(el["width"], room_w), 2)
         return wide
@@ -732,7 +752,7 @@ def _place_bubbles(els: List[dict], slot: dict, page: dict, opts: dict, reading:
     for el in els:
         if el["width"] > room_w:
             if el["direction"] == "horizontal":
-                el["height"] = _make_bubble(el["text"], slot, page, opts, width=room_w)["height"]
+                el["height"] = _make_bubble(el["text"], slot, page, opts, width=room_w, kind=el["bubbleType"])["height"]
             el["width"] = round(room_w, 2)
 
     horizontal = els[0]["direction"] == "horizontal"
@@ -869,7 +889,7 @@ def _avoid_faces(els: List[dict], slot: dict, page: dict, opts: dict, reading: s
             size = fs if font == 1 else max(min(9, fs), min(fs, round(fs * font)))
             wide = el["width"] * width if width < 1 else room_w
             made = _make_bubble(el["text"], slot, page, dict(opts, fontSize=size), shot=shot,
-                                width=wide if el["direction"] == "horizontal" else None)
+                                width=wide if el["direction"] == "horizontal" else None, kind=el["bubbleType"])
             made["width"] = min(made["width"], room_w)
             drawn = _fitted_size(made, page) if made["width"] >= 8 else None
             if drawn is not None:
