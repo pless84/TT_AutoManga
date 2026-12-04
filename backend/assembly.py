@@ -95,6 +95,11 @@ def parse_dialogue(text: str, characters: List[str] = (),
 ANYONE = object()       # "nobody is named": in a panel with one character, theirs
 # a caption line: lettered as a narration box, without its label
 CAPTION_RE = re.compile(r"^\s*(?:caption|narration|narrator|旁白)\s*[:：]\s*(.*)$", re.IGNORECASE | re.DOTALL)
+# a line a phone shows (a text message, an email): lettered as a message box
+MESSAGE_RE = re.compile(r"^\s*(?:phone|text message|message|sms|e-?mail|notification|chat)\s*[:：]\s*(.*)$",
+                        re.IGNORECASE | re.DOTALL)
+# the message box: a narration box in the Comics importer's screen-text colours
+MESSAGE_STYLE = {"backgroundColor": "#dff1ff", "borderColor": "#10233a", "textAlign": "left"}
 _OTHER_VOICE = re.compile(r"^\s*[(（\[【<＜{]|[:：]")      # a label, a bracketed narration
 
 
@@ -186,8 +191,8 @@ def _dialogue_parts(text, characters, max_bubbles, pronouns=None):
     quotation = 0
     for n, seg in enumerate(s.strip() for s in re.split(r"[\n]+", text) if s.strip()):
         seg = _DOUBLE.sub(r"*\2*", seg)
-        if CAPTION_RE.match(seg):           # one box, not a balloon per sentence
-            if caption_text(seg):
+        if CAPTION_RE.match(seg) or MESSAGE_RE.match(seg):     # one box, not a balloon per sentence
+            if lettering(seg)[1]:
                 out.append((None, seg, None, n, False))
             continue
         quoted = quoted_speech(seg, characters, pronouns)
@@ -319,6 +324,17 @@ def classify_bubble(text: str) -> str:
     return "narration" if CAPTION_RE.match(text) else "speech"
 
 
+def lettering(text: str) -> Tuple[str, str]:
+    """``(kind, text)`` of a balloon text: ``narration`` for a caption,
+    ``message`` for a phone's line (a narration box in MESSAGE_STYLE), each
+    without its label; else ``speech`` and the text as it is."""
+    for kind, rx in (("narration", CAPTION_RE), ("message", MESSAGE_RE)):
+        m = rx.match(text)
+        if m:
+            return kind, m.group(1).strip()
+    return "speech", text
+
+
 def caption_text(text: str) -> Optional[str]:
     """The text of a ``CAPTION: `` (``NARRATION: ``, ``旁白：``) line, None
     for any other line."""
@@ -411,8 +427,8 @@ def _letter_slot(project: dict, panel: dict, slot: dict, page: dict, opts: dict,
         except Exception as e:
             logger.warning("speakers not looked for: %s", e)
     texts = [t for _, t in parsed]
-    kinds = [classify_bubble(t) for t in texts]
-    texts = [caption_text(t) if k == "narration" else t for t, k in zip(texts, kinds)]
+    kinds, texts = zip(*map(lettering, texts)) if texts else ((), ())
+    kinds, texts = list(kinds), list(texts)
     els = _balloons(texts, slot, page, opts, reading, panel.get("shot"), found, at, fonts, kinds)
     out: List[dict] = []
     for (speaker, _, whose), el in zip(said, els):
@@ -650,7 +666,7 @@ def _make_bubble(text: str, slot: dict, page: dict, opts: dict,
     pad = 10
     fw, fh = slot["width"], slot["height"]
     vertical = bool(opts.get("vertical", True))
-    bt = kind or classify_bubble(text)
+    bt = "narration" if kind == "message" else kind or classify_bubble(text)
     close = shot in ("close-up", "extreme-close-up")
     if vertical:
         # Vertical layout: tight columns run top-to-bottom, right-to-left.
@@ -704,6 +720,8 @@ def _make_bubble(text: str, slot: dict, page: dict, opts: dict,
             "x": slot["x"], "y": slot["y"],
             "width": round(bw, 2), "height": round(bh, 2),
             "rotation": 0, "locked": False, "visible": True}
+    if kind == "message":
+        made.update(MESSAGE_STYLE)
     if has_emphasis(text):
         made["markup"] = "stars"
     return made
