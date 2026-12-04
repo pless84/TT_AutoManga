@@ -850,6 +850,16 @@ OpenAI-compatible LLM and stores the resulting panels. You lose creative
 control over scene wording — most agents should write panels directly
 (step 2 of the golden path) and skip this.
 
+Every LLM call (`backend/core/openai_client.py` `chat_completion`) waits up to
+15 min (`LLM_TIMEOUT`; a local model answers one request at a time, so a call
+queued behind another, or a model still loading, takes minutes). Failures say
+why: `timed out: no answer from <url> within 15 min ...` (`LLMTimeout`),
+`could not reach <url>: ...`, `API Error <status>: ...`, and for an HTTP 200
+without a chat reply (LM Studio sends `{"error": ...}` with 200 while a model
+unloads) `the LLM answered with an error: ...` (`LLMBadReply`). The storyboard
+asks once more after such a reply; its 502 detail is `LLM: <that message>`,
+and each failure is logged ("storyboard failed").
+
 ### 9b. Comics scripts (the Comics tab, `/api/comics`)
 
 `.comic` scripts live in the Comics repo (`$COMICS_DIR`, default
@@ -897,7 +907,7 @@ which paints with comic.js and rebuilds the project here. Names are
   instruction?, model?, remove_todo?}` (`backend/api/comics_rewrite.py`, the
   editor's "AI rewrite"): the configured LLM (`OpenAIClient.for_request`,
   stored endpoint/key, `model` overrides; temperature 0.7, max 4096 tokens,
-  5 min timeout) rewrites `text[start:end]` (UTF-16 offsets, as a textarea
+  15 min timeout) rewrites `text[start:end]` (UTF-16 offsets, as a textarea
   gives them; unsaved text is fine, nothing is saved). `action`:
   `tighten_dialogue` | `enrich_description` | `draft_uncut` (only inside a
   `PAGE uncut`/`PANEL uncut` block; keeps `todo` unless `remove_todo`) |
