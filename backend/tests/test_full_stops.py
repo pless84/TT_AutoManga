@@ -51,8 +51,9 @@ def test_split(line, out):
 
 def test_a_caption_is_kept_whole_after_its_first_sentence():
     late = "It was a very long night for all of them. The rain never stopped until the morning."
-    for who in ("CAPTION", "Bob"):
-        assert _texts(f"{who}: Later! {late}") == [f"{who}: Later!", late]
+    assert _texts(f"Bob: Later! {late}") == ["Bob: Later!", late]
+    # a caption is one narration box (test_caption_boxes.py)
+    assert _texts(f"CAPTION: Later! {late}") == [f"CAPTION: Later! {late}"]
 
 
 def test_several_emphases_are_not_cut():

@@ -341,6 +341,9 @@ PID=$(curl -s -X POST $BASE/api/agent/projects -H 'Content-Type: application/jso
 #      When Name is another panel's character (or a project character
 #      block), not this panel's, the line is an off-panel voice: the label is
 #      dropped from the balloon and no `speaker` is recorded.
+#    - "CAPTION: text" (also NARRATION:, NARRATOR:, 旁白：) is lettered as
+#      one narration box (bubbleType "narration", no tail) without the label;
+#      an empty caption is left out. Use it for scene changes (§10).
 #    - Write speech, not prose. If a line does mix quotes and third-person
 #      narration ('Hi!' Yuki says softly.), assembly letters only the quoted
 #      speech and sets `speaker` when the narration names the panel character
@@ -1067,7 +1070,8 @@ checklist with fix recipes — lives in `skills/manga-maker/SKILL.md` §0-§7.
 Read it before authoring panels; its rules are stated as comic-craft
 requirements, not API options. The two rules that pay off most:
 
-- **Caption every scene change** (`bubbleType:"narration"`) — 「长安·卦摊」,
+- **Caption every scene change** (`bubbleType:"narration"`; a dialogue line
+  `CAPTION: …` is lettered as one) — 「长安·卦摊」,
   「是夜·唐宫」. The reader does not know your script.
 - **Prompt for negative space** where bubbles will go (「画面上方留白」) and
   keep bubble bodies off faces; a bubble may touch the speaker's head with
