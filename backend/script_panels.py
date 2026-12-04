@@ -17,7 +17,8 @@ goes to ``shot``), ``dialogue`` has ``Name: line`` and ``CAPTION: text``
 lines (balloon-style tags such as (THOUGHT) dropped; SFX are not dialogue),
 and ``characters`` are the people seen in the panel: a cast name in the
 VISUAL, or a speaker who isn't off-panel ((O.S.), (V.O.), (OFF)). An
-off-panel speaker's line keeps its name label.
+off-panel speaker's line keeps its name label (page assembly letters it
+without: assembly.panel_dialogue ``voices``).
 """
 import re
 from typing import Dict, List, Optional
