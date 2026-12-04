@@ -198,13 +198,14 @@ export function StoryboardTab() {
       }
       
       if (data.panels && data.panels.length > 0) {
-        const llmPanels = (data.panels ?? []) as Array<{ scene?: string; characters?: string[]; dialogue?: string }>;
+        const llmPanels = (data.panels ?? []) as Array<{ scene?: string; characters?: string[]; dialogue?: string; shot?: string }>;
         const newPanels = llmPanels.map((p, idx: number) => ({
           id: `panel_${Date.now()}_${idx}`,
           order: idx,
           scene: p.scene || '',
           characters: p.characters || [],
           dialogue: p.dialogue || '',
+          ...(p.shot ? { shot: p.shot } : {}),     // a writer's script read panel for panel
           prompt: {},
         }));
         setPanels(newPanels);
