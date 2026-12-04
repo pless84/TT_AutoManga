@@ -114,6 +114,13 @@ def panel_dialogue(text: str, characters: List[str] = (),
     people of the story who aren't in this panel; a ``Name: `` label of
     theirs (an off-panel line, (O.S.) in a script) is dropped from the
     balloon, which stays nobody's here."""
+    return [(who, t, w) for who, t, w, _ in _panel_parts(text, characters, max_bubbles, pronouns, voices)]
+
+
+def _panel_parts(text, characters, max_bubbles=3, pronouns=None, voices=()):
+    """panel_dialogue's balloons as ``(speaker, text, whose, line)``:
+    ``line`` is the index of the non-empty dialogue line the balloon comes
+    from, None when it was merged from several."""
     characters = list(characters or [])
     parts = _dialogue_parts(text, characters, max_bubbles, pronouns)
     out: List[tuple] = []
@@ -139,7 +146,7 @@ def panel_dialogue(text: str, characters: List[str] = (),
         last_line = line
         texts.append(t)
     texts = _paired_stars(texts, [(line, group) for _, _, group, line, _ in parts])
-    return [(who, t, w) for (who, w), t in zip(out, texts)]
+    return [(who, t, w, part[3]) for (who, w), t, part in zip(out, texts, parts)]
 
 
 _OPEN_STAR = re.compile("(?<![0-9A-Za-zÀ-ɏ*])\\*(?=[^\\s*])")
@@ -247,7 +254,9 @@ _SHE_SAYS = re.compile(r"(?:^|[\"”'’.!?…,]\s*)(?:\w+\s+)?(?:she|he)\b", re
 
 
 def _said(project: dict, panel: dict, blocks: Callable) -> List[tuple]:
-    """panel_dialogue of a project's panel; ``blocks()``: resolve_blocks."""
+    """panel_dialogue of a project's panel (after label_notes), each
+    balloon with its type: ``(speaker, text, whose, bubbleType)``;
+    ``blocks()``: resolve_blocks."""
     text, characters = panel.get("dialogue") or "", panel.get("characters") or []
     pronouns = None
     if any(q in text for q in "'\"‘“") and _SHE_SAYS.search(text):
@@ -255,7 +264,16 @@ def _said(project: dict, panel: dict, blocks: Callable) -> List[tuple]:
             pronouns = pronouns_for_panel(project, panel, blocks())
         except Exception as e:      # odd character data
             logger.warning("pronouns not matched: %s", e)
-    return panel_dialogue(text, characters, pronouns=pronouns, voices=_voices(project, characters))
+    text, notes, named = label_notes(text, characters)
+    here = {c.casefold() for c in characters if isinstance(c, str)}
+    voices = _voices(project, characters) + [n for n in named if n.casefold() not in here]
+    out = []
+    for who, t, whose, line in _panel_parts(text, characters, pronouns=pronouns, voices=voices):
+        note = notes[line] if line is not None else ""
+        if note == "off":           # an off-panel voice: nobody's in this panel
+            who, whose = None, None
+        out.append((who, t, whose, note if note in ("thought", "whisper") else "speech"))
+    return out
 
 
 def _voices(project: dict, characters: List[str]) -> List[str]:
@@ -275,7 +293,7 @@ def block_reader(project: dict) -> Callable:
 
 
 def names_a_speaker(project: dict, panel: dict, blocks: Callable) -> bool:
-    return any(who for who, _, _ in _said(project, panel, blocks))
+    return any(said[0] for said in _said(project, panel, blocks))
 
 
 LONG_LINE = 60          # characters; a longer balloon is split at a full stop
@@ -324,6 +342,46 @@ def classify_bubble(text: str) -> str:
     return "narration" if CAPTION_RE.match(text) else "speech"
 
 
+# "Jade (thought): ..." : a speaker label with a note in brackets
+_NOTED = re.compile(r"^\s*([^:：()（）\n]{1,24}?)\s*[(（]([^)）\n]{0,30})[)）]\s*[:：]\s*(.*)$", re.DOTALL)
+_SFX_LINE = re.compile(r"^\s*(?:sfx|fx|sound(?:\s*effects?)?|効果音|音效)\s*(?:[(（][^)）]*[)）])?\s*[:：]", re.IGNORECASE)
+_NOTE_KINDS = (("thought", re.compile(r"\bthought|\bthink|\binner|心声|内心", re.IGNORECASE)),
+               ("whisper", re.compile(r"\bwhisper|\bmurmur|\bsotto|\bquiet|小声|耳语", re.IGNORECASE)),
+               ("off", re.compile(r"^\s*(?:o\.?\s?s|v\.?\s?o|off(?:[- ]?(?:panel|screen))?|on[- ]?screen|phone|radio|tv"
+                                  r"|intercom|recording|filtered|speaker|画外音?|旁白)\b\.?\s*$", re.IGNORECASE)))
+
+
+def label_notes(text: str, characters: Sequence[str] = ()) -> Tuple[str, List[str], List[str]]:
+    """A panel's dialogue with the notes taken out of its speaker labels
+    (``Jade (thought): x`` -> ``Jade: x``) and its SFX lines left out (sound
+    effects are not lettered in balloons), and per remaining non-empty line
+    what its note says: ``thought`` or ``whisper`` (the balloon's type),
+    ``off`` (an off-panel voice: (O.S.), (V.O.), ...) or ``""``. A label
+    that is a character's own name (``Maya (younger)``) is not a note.
+    Also returns the names that labels with a note gave: speakers even when
+    they aren't the panel's characters."""
+    names = {c.casefold() for c in characters if isinstance(c, str)}
+    lines, notes, speakers = [], [], []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or _SFX_LINE.match(line):
+            continue
+        m = _NOTED.match(line)
+        note = ""
+        if m and f"{m.group(1).strip()} ({m.group(2).strip()})".casefold() not in names:
+            note = next((kind for kind, rx in _NOTE_KINDS if rx.search(m.group(2))), "")
+            line = f"{m.group(1).strip()}: {m.group(3).strip()}"
+            speakers.append(m.group(1).strip())
+        lines.append(line)
+        notes.append(note)
+    return "\n".join(lines), notes, list(dict.fromkeys(speakers))
+
+
+# a phone's line that is a stage direction around the words: (screen reads: '...')
+_SHOWN = re.compile(r"^[(（]\s*(?:(?:the\s+)?(?:screen|phone|display|message|text)\s+)?(?:reads|shows|says)?\s*[:：]?\s*"
+                    r"[\"'“‘]?(.*?)[\"'”’]?\s*[)）]$", re.IGNORECASE | re.DOTALL)
+
+
 def lettering(text: str) -> Tuple[str, str]:
     """``(kind, text)`` of a balloon text: ``narration`` for a caption,
     ``message`` for a phone's line (a narration box in MESSAGE_STYLE), each
@@ -331,7 +389,9 @@ def lettering(text: str) -> Tuple[str, str]:
     for kind, rx in (("narration", CAPTION_RE), ("message", MESSAGE_RE)):
         m = rx.match(text)
         if m:
-            return kind, m.group(1).strip()
+            said = m.group(1).strip()
+            shown = _SHOWN.match(said) if kind == "message" else None
+            return kind, (shown.group(1).strip() or said) if shown else said
     return "speech", text
 
 
@@ -416,22 +476,24 @@ def _letter_slot(project: dict, panel: dict, slot: dict, page: dict, opts: dict,
     zIndex from ``z`` on; returns them and the next zIndex. Their tails are
     aimed against ``page``'s geometry; the caller adds them to the page."""
     said = _said(project, panel, blocks)
-    parsed = [(who, t) for who, t, _ in said]
+    parsed = [(who, t) for who, t, _, _ in said]
     speakers = list(dict.fromkeys(sp for sp, _ in parsed if sp))
     found, at = None, None
     if said and faces_of and slot["type"] == "image" and not slot.get("rotation"):
         try:
             found = faces_of(slot["src"])
             if found and people_of and opts.get("aimTails", True):
-                at = _speaker_faces([whose for _, _, whose in said], panel, people_of(project, panel, found))
+                at = _speaker_faces([whose for _, _, whose, _ in said], panel, people_of(project, panel, found))
         except Exception as e:
             logger.warning("speakers not looked for: %s", e)
     texts = [t for _, t in parsed]
-    kinds, texts = zip(*map(lettering, texts)) if texts else ((), ())
-    kinds, texts = list(kinds), list(texts)
+    lettered = [lettering(t) for t in texts]
+    # a caption or a phone's box, else the type the label's note asks for
+    kinds = [k if k != "speech" else bt for (k, _), (_, _, _, bt) in zip(lettered, said)]
+    texts = [t for _, t in lettered]
     els = _balloons(texts, slot, page, opts, reading, panel.get("shot"), found, at, fonts, kinds)
     out: List[dict] = []
-    for (speaker, _, whose), el in zip(said, els):
+    for (speaker, _, whose, _), el in zip(said, els):
         if el:
             speaker = speaker or (whose if isinstance(whose, str) else None)
             if speaker:
